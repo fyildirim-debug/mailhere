@@ -49,7 +49,7 @@ jobs:
       deneme: ${{ steps.paketle.outputs.deneme }}
       surum: ${{ steps.surum.outputs.surum }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Sürüm
@@ -69,7 +69,7 @@ jobs:
       - name: Derlenmiş uygulama (yalnız dal denemesi)
         id: hazir
         if: github.ref != 'refs/heads/main'
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: target/release/mailhere.exe
           key: magaza-exe-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'pnpm-lock.yaml', 'crates/**', 'src-tauri/src/**', 'src-tauri/Cargo.toml', 'src-tauri/build.rs', 'src-tauri/tauri.conf.json', 'src-tauri/capabilities/**', 'src-tauri/commands.txt', 'src-tauri/icons/**', 'app/src/**', 'app/index.html', 'app/package.json', 'app/vite.config.ts') }}
@@ -84,9 +84,9 @@ jobs:
           "OPENSSL_SRC_PERL=$perl" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - uses: dtolnay/rust-toolchain@stable
         if: steps.hazir.outputs.cache-hit != 'true'
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         if: steps.hazir.outputs.cache-hit != 'true'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.hazir.outputs.cache-hit != 'true'
         with:
           node-version: 22
@@ -120,7 +120,7 @@ jobs:
         run: ./scripts/msix-dene.ps1 -Paket $env:PAKET -Kimlik $env:KIMLIK -Yayinci $env:YAYINCI
       - name: Deneme çıktıları
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: msix-deneme
           path: |
@@ -128,7 +128,7 @@ jobs:
             target/msix/deneme/*.log
             target/msix/duzen/AppxManifest.xml
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: msix
           path: target/msix/*.msix
@@ -144,7 +144,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: msix
           path: paket
