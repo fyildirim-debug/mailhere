@@ -34,6 +34,9 @@ pub struct FEmail {
     pub keywords: BTreeSet<String>,
     pub received_at: i64,
     pub raw: Vec<u8>,
+    /// Sunucunun hazırladığı önizleme; `None` ise postadan üretilir. Gerçek
+    /// sunucular önizlemeyi düz metin bölümünden olduğu gibi alır.
+    pub preview: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -150,9 +153,25 @@ impl State {
                 keywords: keywords.iter().map(|k| k.to_string()).collect(),
                 received_at,
                 raw,
+                preview: None,
             },
         );
         self.touch_email(&id, Change::Created);
+        id
+    }
+
+    /// [`State::add_email`], önizlemesi sunucunun verdiği metin olan posta.
+    pub fn add_email_with_preview(
+        &mut self,
+        mailbox: &str,
+        raw: Vec<u8>,
+        preview: &str,
+        received_at: i64,
+    ) -> String {
+        let id = self.add_email(mailbox, raw, &[], received_at);
+        if let Some(e) = self.emails.get_mut(&id) {
+            e.preview = Some(preview.to_owned());
+        }
         id
     }
 
@@ -197,7 +216,7 @@ impl State {
             "subject": p.subject,
             "sentAt": p.date.map(date),
             "hasAttachment": p.has_attachments,
-            "preview": p.snippet,
+            "preview": e.preview.clone().unwrap_or(p.snippet),
         });
         let Some(props) = props else {
             return full;

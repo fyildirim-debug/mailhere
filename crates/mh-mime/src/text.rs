@@ -188,19 +188,150 @@ pub fn looks_like_html(text: &str) -> bool {
     MARKERS.iter().any(|m| lower.contains(m))
 }
 
+/// Sızıntı aranan baş kısım (karakter): stil artığı ve ham etiketler metnin
+/// başında durur.
+const LEAK_SCAN: usize = 16 * 1024;
+/// Bir stil kuralının en uzun gövdesi (karakter); daha uzunu kural sayılmaz.
+const CSS_BLOCK_MAX: usize = 4000;
+/// Baştaki stil kuralları arasındaki en uzun artık (başlık, Office ayarı).
+const CSS_HEAD_GAP: usize = 160;
+
+/// Metindeki stil kuralı: `seçici { özellik: değer; … }` (bayt aralığı ve
+/// bildirim sayısı).
+struct CssBlock {
+    start: usize,
+    end: usize,
+    decls: usize,
+}
+
+/// `özellik: değer` biçiminde bir stil bildirimi mi. JSON (`"ad": 1`) ve
+/// şablon değişkeni (`{{ad}}`) bildirim sayılmaz.
+fn is_css_decl(part: &str) -> bool {
+    let Some((prop, value)) = part.split_once(':') else {
+        return false;
+    };
+    let prop = prop.trim();
+    !prop.is_empty()
+        && prop.len() <= 40
+        && prop.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+        && !value.trim().is_empty()
+}
+
+/// Metindeki stil kurallarını sırayla bulur. İç içe ayraç (`@media { … }`)
+/// tek kural sayılır.
+fn css_blocks(s: &str) -> Vec<CssBlock> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(open) = s[i..].find('{').map(|p| p + i) {
+        let mut depth = 0usize;
+        let mut close = None;
+        for (k, &b) in bytes[open..].iter().enumerate().take(CSS_BLOCK_MAX) {
+            match b {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + k);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else {
+            i = open + 1;
+            continue;
+        };
+        let inner = &s[open + 1..close];
+        let decls = inner
+            .split([';', '{', '}'])
+            .filter(|p| is_css_decl(p))
+            .count();
+        if decls > 0 {
+            out.push(CssBlock {
+                start: open,
+                end: close + 1,
+                decls,
+            });
+        }
+        i = close + 1;
+    }
+    out
+}
+
+/// Metnin başına sızmış stil kurallarının bittiği yer (bayt). Birbirine yakın
+/// en az iki kural ya da çok bildirimli tek kural artık sayılır; olağan metinde
+/// geçen tek kısa kural (`body { margin: 0; }`) sayılmaz.
+fn css_head_end(s: &str) -> Option<usize> {
+    let blocks = css_blocks(s);
+    let first = blocks.first()?;
+    if first.start > CSS_HEAD_GAP {
+        return None;
+    }
+    let mut end = first.end;
+    let mut count = 1;
+    let mut decls = first.decls;
+    for b in &blocks[1..] {
+        if b.start.saturating_sub(end) > CSS_HEAD_GAP {
+            break;
+        }
+        end = b.end;
+        count += 1;
+        decls += b.decls;
+    }
+    (count >= 2 || decls >= 3).then_some(end)
+}
+
+/// Metnin ilk `max` karakteri (bayt sınırı karakter sınırına çekilir).
+fn head_chars(s: &str, max: usize) -> &str {
+    match s.char_indices().nth(max) {
+        Some((i, _)) => &s[..i],
+        None => s,
+    }
+}
+
+/// Düz metne işaretleme sızmış mı: bazı göndericiler postanın düz metin
+/// seçeneğini HTML'den özensizce üretir; başlık ve stil kuralları ya da ham
+/// tablo etiketleri metnin içinde kalır. Böyle bir bölüm okunacak metin
+/// değildir; HTML seçeneği varsa o kullanılır ([`crate::parse`]).
+pub fn has_markup_leak(text: &str) -> bool {
+    let head = head_chars(text, LEAK_SCAN);
+    if css_head_end(head_chars(head, PREVIEW_SCAN)).is_some() {
+        return true;
+    }
+    const TAGS: &[&str] = &[
+        "<td", "</td>", "<tr", "</tr>", "<table", "</table>", "<div", "</div>", "<span", "<style",
+        "<tbody", "<p ", "</p>",
+    ];
+    let lower = head.to_ascii_lowercase();
+    TAGS.iter().map(|t| lower.matches(t).count()).sum::<usize>() >= 3
+}
+
 /// Liste satırında gösterilen önizleme: alıntı satırları atlanır, boşluklar
 /// sadeleşir, ~200 karakterde kelime sınırından kesilir. HTML kaynağı verilirse
-/// (ör. sunucunun hazırladığı önizleme) önce metne çevrilir.
+/// (ör. sunucunun hazırladığı önizleme) önce metne çevrilir; başa sızmış stil
+/// kuralları atılır.
 pub fn snippet(text: &str) -> String {
     if looks_like_html(text) {
         return snippet(&html_to_text(text));
     }
+    // Başa sızmış stil kuralları (ve aralarındaki başlık artığı) okunmaz.
+    let scan = head_chars(text, PREVIEW_SCAN);
+    let text = match css_head_end(scan) {
+        Some(end) => &text[end..],
+        None => text,
+    };
     let body: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.starts_with('>'))
         .collect();
     let flat = clean_preview(&body.join(" "));
+    // Geriye yalnız noktalama kaldıysa (kesilmiş bağlantının ayracı) boş kalır.
+    if !flat.chars().any(char::is_alphanumeric) {
+        return String::new();
+    }
     truncate_words(&flat, SNIPPET_LEN)
 }
 
@@ -441,6 +572,76 @@ pub fn clean_line(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Göndericinin düz metin bölümüne sızmış HTML başlığı: `<title>`, stil
+    /// kuralları ve Office ayarından kalan sayı (gerçek bir sipariş postasının
+    /// başı; sunucunun hazırladığı önizleme de aynı metindir).
+    const STYLE_LEAK: &str = "\n\n\n\nyemeksepeti    * { font-family: Arial, Helvetica,\nsans-serif; }              96       body, table, td {font-family:\nArial, Helvetica, sans-serif;}\n\n\n";
+
+    #[test]
+    fn onizleme_stil_artigini_atar() {
+        let text = format!(
+            "{STYLE_LEAK}         (\nhttps://ornek.example/?s=hs&a=1 )\n Sipariş detayları:\n\n Satıcı:\n\nThe Bowl\n"
+        );
+        assert_eq!(snippet(&text), "Sipariş detayları: Satıcı: The Bowl");
+    }
+
+    #[test]
+    fn onizleme_yalniz_stil_artigiysa_bos_kalir() {
+        // Sunucu önizlemesi (ilk ~256 karakter) bağlantının ortasında kesilir:
+        // okunacak metin yoktur, çöp göstermek yerine boş kalır.
+        let preview = format!("{STYLE_LEAK}         (\nhttps://ornek.example/?s=hs&adjust_t=cnx3nv&adjust_campaign=crm_bra_mi...");
+        assert_eq!(snippet(&preview), "");
+    }
+
+    #[test]
+    fn onizleme_metindeki_tek_stil_ornegine_dokunmaz() {
+        // CSS'ten söz eden olağan posta: tek kısa kural çöp sayılmaz.
+        let text = "Şu kuralı ekleyip dener misin: body { margin: 0; } Sonra haber ver.";
+        assert_eq!(snippet(text), text);
+        // JSON ve şablon ayracı stil kuralı değildir.
+        let json = "Yanıt şöyle geldi: {\"durum\": \"tamam\", \"adet\": 3} bakar mısın";
+        assert_eq!(snippet(json), json);
+    }
+
+    #[test]
+    fn isaretleme_sizintisi_taninir() {
+        assert!(has_markup_leak(STYLE_LEAK));
+        // Düz metin bölümünde ham tablo etiketleri.
+        assert!(has_markup_leak(
+            "Toplam\n<tr>\n<td colspan=\"3\" style=\"font-size: 14px;\">\n<table width=\"100%\"><tr><td>1</td></tr></table>"
+        ));
+        assert!(!has_markup_leak(
+            "Selam!\n\nCumartesi kahvaltıya gidelim mi?\n> eski alıntı"
+        ));
+        assert!(!has_markup_leak(
+            "Şu kuralı ekleyip dener misin: body { margin: 0; } Sonra haber ver."
+        ));
+        assert!(!has_markup_leak(
+            "a < b ve b > c ise <ayse@ornek.com> yazdı"
+        ));
+    }
+
+    #[test]
+    fn html_basligindaki_stil_ve_office_ayari_metne_gecmez() {
+        // Pazarlama postalarının başlığı: koşullu yorum içinde stil, Office
+        // ayarı (`PixelsPerInch`), yazı tipi bağlantısı ve uzun stil bloğu.
+        let html = "<!DOCTYPE html>\n<html lang=\"en\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">\n<head>\n\
+            <meta charset=\"utf-8\">\n<title>yemeksepeti</title>\n\
+            <!--[if mso]>\n<style>\n* {\n font-family: Arial, Helvetica, sans-serif;\n}\n</style>\n<![endif]-->\n\
+            <!--[if !mso]><!-->\n<link href=\"https://fonts.example/css?family=Roboto\" rel=\"stylesheet\">\n<!--<![endif]-->\n\
+            <!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->\n\
+            <style>\n body, table, td {font-family: Arial, Helvetica, sans-serif;}\n @media screen { .a { color: red !important; } }\n</style>\n\
+            </head>\n<body><table><tr><td><p>Merhaba Furkan,</p><p>Siparişiniz için teşekkürler!</p></td></tr></table></body></html>";
+        assert_eq!(
+            html_to_text(html),
+            "Merhaba Furkan,\n\nSiparişiniz için teşekkürler!"
+        );
+        assert_eq!(
+            snippet(html),
+            "Merhaba Furkan, Siparişiniz için teşekkürler!"
+        );
+    }
 
     #[test]
     fn html_metne_paragraflari_ayirir() {

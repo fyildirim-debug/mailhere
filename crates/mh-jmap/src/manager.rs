@@ -52,6 +52,9 @@ impl Default for Timing {
 const ACTION_TIMEOUT: Duration = Duration::from_secs(120);
 const SYNC_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const BODY_TIMEOUT: Duration = Duration::from_secs(90);
+/// Önizlemesi okunmaz çıkan yeni postanın gövdesi bildirimden önce en çok bu
+/// kadar beklenir ("posta hızlı gelir": bildirim gövde yüzünden gecikmez).
+const BLIND_WAIT: Duration = Duration::from_secs(4);
 /// "Daha eski postalar" isteğinin (kutu başına bir parti) süre sınırı.
 const OLDER_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 /// Kalıcı silme ve kutu boşaltma binlerce postayı parça parça siler.
@@ -961,9 +964,33 @@ async fn run_sync(ctx: &Ctx, client: &Client) -> JmapResult<()> {
     let out = sync::incremental_sync(client, store, account, &progress).await?;
     ctx.status(SyncState::Online);
     ctx.shared.changed(out.changed);
+    // Sunucunun önizlemesi okunmaz çıkan yeni postalar (önizleme boş kaldı;
+    // ör. gönderici düz metin bölümüne stil kuralları sızdırmış): gövdeleri
+    // bildirimden önce iner ki kart postanın metnini göstersin. Bekleme
+    // sınırlıdır; yetişmezse bildirim önizlemesiz gider, gövde sonra iner.
+    let blind: HashSet<MessageId> = store
+        .summaries(&out.new_unread)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|m| m.snippet.is_empty())
+        .map(|m| m.id)
+        .collect();
+    let (first, mut rest): (Vec<_>, Vec<_>) = out
+        .prefetch
+        .iter()
+        .cloned()
+        .partition(|(id, _)| blind.contains(id));
+    let mut done = Vec::new();
+    if !first.is_empty() {
+        match tokio::time::timeout(BLIND_WAIT, sync::prefetch(client, store, &first)).await {
+            Ok(ids) => done = ids,
+            Err(_) => tracing::debug!("gövde bildirimden önce yetişmedi"),
+        }
+        rest.extend(first.into_iter().filter(|(id, _)| !done.contains(id)));
+    }
     ctx.emit_new(&out.new_unread);
-    if !out.prefetch.is_empty() {
-        let done = sync::prefetch(client, store, &out.prefetch).await;
+    if !rest.is_empty() || !done.is_empty() {
+        done.extend(sync::prefetch(client, store, &rest).await);
         if !done.is_empty() {
             let boxes = store
                 .jmap_locations(&done)?

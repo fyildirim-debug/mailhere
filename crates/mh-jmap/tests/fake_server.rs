@@ -663,6 +663,51 @@ async fn klasor_agaci_gizli_roller_ve_gorunen_klasorler() {
     assert_eq!(mb("mb-p2").parent_id.as_deref(), Some("acc:mb-pr"));
 }
 
+/// Sunucunun önizlemesi okunmazsa (gönderici düz metin bölümüne stil
+/// kuralları sızdırmış) bildirim, gövdeden üretilen önizlemeyle gider.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn okunmaz_sunucu_onizlemesinde_bildirim_govdeyi_bekler() {
+    let (server, store, secrets, account) = setup("gizli").await;
+    let rec = Arc::new(Rec::default());
+    let mgr = JmapManager::with_timing(
+        store.clone(),
+        secrets.clone(),
+        rec.clone(),
+        tokio::runtime::Handle::current(),
+        quick(),
+    );
+    mgr.start(account.clone());
+    wait_until("çevrimiçi", || {
+        rec.statuses
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|s| s.state == SyncState::Online)
+    })
+    .await;
+    wait_until("durum akışı", || {
+        server.with(|s| s.subscriber_count() > 0)
+    })
+    .await;
+
+    let junk = "yemek    * { font-family: Arial, Helvetica,\nsans-serif; }              96       body, table, td {font-family:\nArial, Helvetica, sans-serif;}\n\n (\nhttps://yemek.example/?s=hs&adjust_t=cnx3...";
+    let raw = "From: Yemek <no-reply@yemek.example>\r\nTo: Furkan <furkan@ornek.com>\r\nSubject: Siparis\r\nMessage-ID: <siparis-1@yemek.example>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"s\"\r\n\r\n--s\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nyemek    * { font-family: Arial; }   96   body, table, td {font-family: Arial;}\r\n ( https://yemek.example/ )\r\n--s\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><title>yemek</title><style>* { font-family: Arial; }</style></head><body><p>The Bowl siparişiniz için teşekkürler!</p></body></html>\r\n--s--\r\n";
+    server.with(|s| {
+        s.add_email_with_preview("mb-in", raw.as_bytes().to_vec(), junk, 1_791_720_000_000)
+    });
+    wait_until("bildirim", || {
+        rec.new_mail
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|m| m.subject == "Siparis")
+    })
+    .await;
+    let seen = rec.new_mail.lock().unwrap();
+    let m = seen.iter().find(|m| m.subject == "Siparis").unwrap();
+    assert_eq!(m.snippet, "The Bowl siparişiniz için teşekkürler!");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn yonetici_islemler_akis_gonderim_taslak() {
     let (server, store, secrets, account) = setup("gizli").await;

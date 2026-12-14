@@ -9,7 +9,8 @@ use mh_core::{Address, Attachment, Category, Millis, SpamVerdict};
 use crate::category::classify;
 use crate::html::{normalize_cid, sanitize_html};
 use crate::text::{
-    clean_display_name, clean_line, html_to_text, looks_like_html, snippet, tidy_lines,
+    clean_display_name, clean_line, has_markup_leak, html_to_text, looks_like_html, snippet,
+    tidy_lines,
 };
 
 /// Arama dizinine yazılacak gövde metninin üst sınırı (karakter).
@@ -154,6 +155,10 @@ fn bodies<'a>(msg: &'a Message<'a>) -> (Option<String>, Option<String>) {
     // `<!DOCTYPE html>…` görünürdü.
     match text {
         Some(t) if looks_like_html(&t) => (None, html.or(Some(t))),
+        // Düz metin seçeneği HTML'den özensizce üretilmiş (stil kuralları,
+        // ham etiketler sızmış): okunacak metin HTML seçeneğindedir. HTML
+        // yoksa eldeki metin kalır.
+        Some(t) if html.is_some() && has_markup_leak(&t) => (None, html),
         text => (text, html),
     }
 }
@@ -412,6 +417,39 @@ Content-Type: text/html; charset=utf-8\r
 --sinir--\r
 ";
 
+    /// Düz metin seçeneği bozuk posta: gönderici HTML'in başlığını (başlık,
+    /// stil kuralları) ve ham tablo etiketlerini düz metin bölümüne sızdırmış.
+    const LEAKY_ALTERNATIVE: &str = "From: Yemek <no-reply@yemek.example>\r
+To: furkan@ornek.com.tr\r
+Subject: =?UTF-8?Q?Sipari=C5=9Finiz_i=C3=A7in_te=C5=9Fekk=C3=BCr_ederiz!?=\r
+Date: Mon, 14 Dec 2026 12:13:00 +0300\r
+Message-ID: <siparis-1@yemek.example>\r
+MIME-Version: 1.0\r
+Content-Type: multipart/alternative; boundary=\"sinir\"\r
+\r
+--sinir\r
+Content-Type: text/plain; charset=utf-8\r
+\r
+\r
+\r
+yemek    * { font-family: Arial, Helvetica,\r
+sans-serif; }              96       body, table, td {font-family:\r
+Arial, Helvetica, sans-serif;}\r
+\r
+         (\r
+https://yemek.example/?s=hs )\r
+ Merhaba\r
+\r
+Furkan,\r
+<tr>\r
+<td colspan=\"3\" style=\"font-size: 14px;\">\r
+--sinir\r
+Content-Type: text/html; charset=utf-8\r
+\r
+<html><head><title>yemek</title><style>* { font-family: Arial, Helvetica, sans-serif; }</style></head><body><p>Merhaba Furkan,</p><p>The Bowl siparişiniz için teşekkürler! Giriş kodunuz: 604218</p></body></html>\r
+--sinir--\r
+";
+
     /// İçerik türü yazmayan (varsayılan düz metin) ama HTML kaynağı taşıyan posta.
     const HTML_AS_TEXT: &str = "From: KamuTech <noreply@kamutech.example>\r
 To: furkan@ornek.com.tr\r
@@ -456,6 +494,22 @@ Content-Transfer-Encoding: base64\r
 JVBERi0xLjQKJcOkw7zDtsOfCg==\r
 --dis--\r
 ";
+
+    #[test]
+    fn bozuk_duz_metin_yerine_html_okunur() {
+        let p = parse(LEAKY_ALTERNATIVE.as_bytes(), false).unwrap();
+        // Önizleme, arama metni ve kod HTML gövdeden gelir; stil artığı görünmez.
+        assert_eq!(
+            p.snippet,
+            "Merhaba Furkan, The Bowl siparişiniz için teşekkürler! Giriş kodunuz: 604218"
+        );
+        let body = p.body_text.as_deref().unwrap();
+        assert!(
+            !body.contains("font-family") && !body.contains("<td"),
+            "{body}"
+        );
+        assert_eq!(p.otp.as_deref(), Some("604218"));
+    }
 
     #[test]
     fn alternatif_posta_ayristirilir() {

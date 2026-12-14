@@ -23,8 +23,8 @@ pub use parse::{
 };
 pub use spam::{score as spam_score, SpamInput};
 pub use text::{
-    clean_display_name, clean_line, collapse_ws, fold_tr, html_to_text, looks_like_html,
-    normalize_subject, snippet,
+    clean_display_name, clean_line, collapse_ws, fold_tr, has_markup_leak, html_to_text,
+    looks_like_html, normalize_subject, snippet,
 };
 pub use trust::sender_warning;
 pub use unsubscribe::{parse_list_unsubscribe, parse_mailto, unsubscribe, Mailto};

@@ -573,10 +573,11 @@ impl Store {
         })
     }
 
-    /// Eski sürümlerin kaydettiği önizlemeleri onarır. HTML kaynağı taşıyan
-    /// önizleme (düz metin bölümüne HTML koyan göndericiler) gövde yerelde
+    /// Eski sürümlerin kaydettiği önizlemeleri onarır. HTML kaynağı ya da
+    /// sızmış stil kuralı taşıyan önizleme (düz metin bölümüne HTML koyan ya
+    /// da o bölümü HTML'den özensizce üreten göndericiler) gövde yerelde
     /// varsa yeniden ayrıştırılır (önizleme, arama metni), yoksa kendinden
-    /// metne çevrilir. Şablon artığı (`{PREHEADER}`), bağlantı ya da görünmez
+    /// temizlenir. Şablon artığı (`{PREHEADER}`), bağlantı ya da görünmez
     /// dolgu taşıyan önizleme kendi üstünde temizlenir; binlerce gövdeyi
     /// yeniden ayrıştırmak açılışı yavaşlatırdı. Temizlenmiş önizleme bir
     /// sonraki açılışta değişmez. Onarılan posta sayısını döner.
@@ -597,7 +598,9 @@ impl Store {
         })?;
         let mut fixed = 0;
         for (id, snip) in rows {
-            if mh_mime::looks_like_html(&snip) {
+            // HTML kaynağı ya da sızmış stil kuralı taşıyan önizleme gövdeden
+            // yeniden üretilir: doğru metin önizlemenin kendisinde yoktur.
+            if mh_mime::looks_like_html(&snip) || mh_mime::has_markup_leak(&snip) {
                 let raw = self.raw(id)?;
                 if let Some((r, p)) = raw
                     .as_deref()
@@ -2007,6 +2010,41 @@ pub(crate) mod tests {
             "<ayse@ornek.com> yazdı: merhaba"
         );
         // İkinci açılışta yapılacak iş kalmaz.
+        assert_eq!(s.repair_snippets().unwrap(), 0);
+    }
+
+    #[test]
+    fn stil_artigi_onizleme_govdeden_yeniden_uretilir() {
+        let s = crate::testutil::store_with_account("a");
+        s.upsert_mailbox("a", "INBOX", "INBOX", MailboxRole::Inbox, None, false)
+            .unwrap();
+        // Eski sürüm önizlemeyi bozuk düz metin bölümünden almış; gövde yerelde.
+        let raw = "From: Yemek <no-reply@yemek.example>\r\nSubject: Siparis\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"s\"\r\n\r\n--s\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nyemek    * { font-family: Arial; }   96   body, table, td {font-family: Arial;}\r\n ( https://yemek.example/ )\r\n--s\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><title>yemek</title><style>* { font-family: Arial; }</style></head><body><p>Siparişiniz için teşekkürler!</p></body></html>\r\n--s--\r\n";
+        let mut m = msg("a", "a:INBOX", "Siparis", 1_000);
+        m.raw = Some(raw.as_bytes().to_vec());
+        let with_body = s.upsert_message(&m).unwrap().id;
+        // Gövdesi yerelde olmayan (yalnız önizlemesi gelmiş) posta.
+        let bare = s
+            .upsert_message(&msg("a", "a:INBOX", "Diger", 2_000))
+            .unwrap()
+            .id;
+        let junk = "yemek * { font-family: Arial; } 96 body, table, td {font-family: Arial;} (";
+        s.with(|c| {
+            c.execute(
+                "UPDATE messages SET snippet = ?1 WHERE id IN (?2, ?3)",
+                params![junk, with_body, bare],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(s.repair_snippets().unwrap(), 2);
+        assert_eq!(
+            s.summary(with_body).unwrap().unwrap().snippet,
+            "Siparişiniz için teşekkürler!"
+        );
+        // Gövde yoksa çöp gösterilmez; gövde inince önizleme dolar.
+        assert_eq!(s.summary(bare).unwrap().unwrap().snippet, "");
+        // İkinci açılışta yapacak iş kalmaz.
         assert_eq!(s.repair_snippets().unwrap(), 0);
     }
 
