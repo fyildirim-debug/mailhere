@@ -4,7 +4,8 @@
   // Yazdıkça yerel dizinde arar (searchAll ve arama işleçleri masaüstüyle
   // aynı); Enter tüm sonuçları listede açar; sonuca dokunmak postayı açar.
   // Boşken son aramalar (yalnız bu cihazda, en çok 6) ve işleç ipuçları;
-  // içerik alana yakın, alttan dizilir.
+  // içerik alana yakın, alttan dizilir. Şüpheli posta (`spam`) sonuçta da
+  // liste satırındaki `--amber` uyarı ikonunu taşır (MobileRow ile aynı).
   import { onMount } from 'svelte';
   import { call, type MessageSummary } from '../../lib/api';
   import { t, when } from '../../lib/i18n/index.svelte';
@@ -148,7 +149,7 @@
             <button type="button" class="hit" onclick={() => open(m)}>
               <Avatar address={m.from} size={36} />
               <span class="hit-text">
-                <span class="hit-line"><span class="trunc hit-who" class:unread={m.unread}>{displayName(m.from)}</span><span class="meta num">{when(m.date)}</span></span>
+                <span class="hit-line"><span class="trunc hit-who" class:unread={m.unread}>{displayName(m.from)}</span>{#if m.spam}<span class="warn"><Icon name="alert" size={14} label={t('mob.spam.rowLabel')} /></span>{/if}<span class="meta num hit-time">{when(m.date)}</span></span>
                 <span class="trunc hit-subject">{m.subject || '—'}</span>
               </span>
             </button>
@@ -327,8 +328,20 @@
   }
 
   .hit-who {
-    flex: 1;
     font-weight: 500;
+  }
+
+  /* Şüpheli işareti gönderenin hemen yanında (liste satırındaki gibi); saat sağa yaslanır. */
+  .warn {
+    flex: none;
+    align-self: center;
+    display: inline-flex;
+    color: var(--amber);
+  }
+
+  .hit-time {
+    flex: none;
+    margin-left: auto;
   }
 
   .hit-who.unread {

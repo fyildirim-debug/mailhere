@@ -153,6 +153,46 @@ test('satır 360 px’te taşmaz: çip konuyla çakışmaz, satır yüksekliği 
   await noOverflow(page);
 });
 
+test('arama sonucu: şüpheli postada liste satırındaki uyarı ikonu; şüpheli olmayanda yok', async ({ page }) => {
+  await openArchive(page);
+  // Liste satırındaki işaret: arama sonucundaki bununla aynı olmalı.
+  const inRow = rowOf(page, 'Gönderiniz gümrükte bekliyor').getByRole('img', { name: 'Şüpheli posta' });
+  const look = (el: Element) => ({ color: getComputedStyle(el).color, width: el.getBoundingClientRect().width, html: el.innerHTML });
+  const expected = await inRow.evaluate(look);
+
+  await page.getByRole('button', { name: 'Ara', exact: true }).click();
+  const box = page.getByRole('searchbox', { name: 'Postalarda ara' });
+  await box.fill('gümrükte');
+  const hit = page.getByRole('search').getByRole('button', { name: /Gönderiniz gümrükte bekliyor/ });
+  await expect(hit).toBeVisible();
+  const icon = hit.getByRole('img', { name: 'Şüpheli posta' });
+  await expect(icon).toBeVisible();
+  // Aynı ikon (çizim ve boyut), aynı jeton (--amber).
+  expect(await icon.evaluate(look)).toEqual(expected);
+  // İkon gönderenle saat arasında durur; saatle çakışmaz, sonuç taşmaz.
+  const iconBox = (await icon.boundingBox())!;
+  const who = (await hit.locator('.hit-who').boundingBox())!;
+  const time = (await hit.locator('.num').boundingBox())!;
+  expect(iconBox.x).toBeGreaterThanOrEqual(who.x + who.width);
+  expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(time.x);
+  await noOverflow(page);
+
+  // Şüpheli olmayan sonuçta ikon yok.
+  await box.fill('fatura');
+  const plain = page.getByRole('search').getByRole('button', { name: /Ekim faturanız hazır/ });
+  await expect(plain).toBeVisible();
+  await expect(plain.getByRole('img', { name: 'Şüpheli posta' })).toHaveCount(0);
+
+  // 360 px'te de ikon saatin solunda kalır, taşma olmaz.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await box.fill('gümrükte');
+  await expect(icon).toBeVisible();
+  const narrowIcon = (await icon.boundingBox())!;
+  const narrowTime = (await hit.locator('.num').boundingBox())!;
+  expect(narrowIcon.x + narrowIcon.width).toBeLessThanOrEqual(narrowTime.x);
+  await noOverflow(page);
+});
+
 test('sistem yazı ölçeği 1.3×: çip büyüyen satırda konu satırının ortasında kalır', async ({ page }) => {
   await openArchive(page);
   await page.addStyleTag({ content: ':root { --fs-meta: 15.6px; --fs-body: 19.5px; --fs-section: 24.7px; --fs-title: 31.2px; --fs-display: 39px; }' });
