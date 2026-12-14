@@ -1141,7 +1141,7 @@ fn decode_entity(s: &str) -> Option<(char, usize)> {
     LEGACY.contains(&name).then_some((c, len))
 }
 
-fn decode_entities_into(out: &mut String, t: &str) {
+pub(crate) fn decode_entities_into(out: &mut String, t: &str) {
     let mut rest = t;
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);

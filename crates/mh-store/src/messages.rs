@@ -577,8 +577,9 @@ impl Store {
     /// sızmış stil kuralı taşıyan önizleme (düz metin bölümüne HTML koyan ya
     /// da o bölümü HTML'den özensizce üreten göndericiler) gövde yerelde
     /// varsa yeniden ayrıştırılır (önizleme, arama metni), yoksa kendinden
-    /// temizlenir. Şablon artığı (`{PREHEADER}`), bağlantı ya da görünmez
-    /// dolgu taşıyan önizleme kendi üstünde temizlenir; binlerce gövdeyi
+    /// temizlenir. Şablon artığı (`{PREHEADER}`), bağlantı, ayraç çizgisi,
+    /// sızmış HTML varlığı, görsel yer tutucusu ya da görünmez dolgu taşıyan
+    /// önizleme kendi üstünde temizlenir; binlerce gövdeyi
     /// yeniden ayrıştırmak açılışı yavaşlatırdı. Temizlenmiş önizleme bir
     /// sonraki açılışta değişmez. Onarılan posta sayısını döner.
     pub fn repair_snippets(&self) -> AppResult<usize> {
@@ -588,6 +589,9 @@ impl Store {
                  WHERE ltrim(snippet) LIKE '<%' OR snippet LIKE '%http%' OR snippet LIKE '%www.%'
                     OR snippet LIKE '%mailto:%' OR snippet LIKE '%{%' OR snippet LIKE '%*|%'
                     OR snippet LIKE '%!%!%%' ESCAPE '!'
+                    OR snippet LIKE '%&%;%' OR snippet LIKE '%[image:%' OR snippet LIKE '%[cid:%'
+                    OR snippet LIKE '%===%' OR snippet LIKE '%---%' OR snippet LIKE '%***%'
+                    OR snippet LIKE '%!_!_!_%' ESCAPE '!' OR snippet LIKE '%](%'
                     OR instr(snippet, char(173)) > 0 OR instr(snippet, char(847)) > 0
                     OR instr(snippet, char(6158)) > 0 OR instr(snippet, char(8203)) > 0
                     OR instr(snippet, char(8204)) > 0 OR instr(snippet, char(8205)) > 0
@@ -2045,6 +2049,44 @@ pub(crate) mod tests {
         // Gövde yoksa çöp gösterilmez; gövde inince önizleme dolar.
         assert_eq!(s.summary(bare).unwrap().unwrap().snippet, "");
         // İkinci açılışta yapacak iş kalmaz.
+        assert_eq!(s.repair_snippets().unwrap(), 0);
+    }
+
+    #[test]
+    fn ayrac_varlik_ve_gorsel_artigi_onizleme_temizlenir() {
+        let s = crate::testutil::store_with_account("a");
+        s.upsert_mailbox("a", "INBOX", "INBOX", MailboxRole::Inbox, None, false)
+            .unwrap();
+        let mut ids = Vec::new();
+        for (i, snip) in [
+            "========== HAFTALIK BÜLTEN ========== Merhaba",
+            "Merhaba&nbsp;Furkan &amp; ekip",
+            "[image: Logo] Toplantı yarın",
+            "---------- Sipariş özeti ________ Toplam",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = s
+                .upsert_message(&msg("a", "a:INBOX", &format!("K{i}"), 1_000 + i as i64))
+                .unwrap()
+                .id;
+            s.with(|c| {
+                c.execute(
+                    "UPDATE messages SET snippet = ?1 WHERE id = ?2",
+                    params![snip, id],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+            ids.push(id);
+        }
+        assert_eq!(s.repair_snippets().unwrap(), 4);
+        let snip = |id| s.summary(id).unwrap().unwrap().snippet;
+        assert_eq!(snip(ids[0]), "HAFTALIK BÜLTEN Merhaba");
+        assert_eq!(snip(ids[1]), "Merhaba Furkan & ekip");
+        assert_eq!(snip(ids[2]), "Toplantı yarın");
+        assert_eq!(snip(ids[3]), "Sipariş özeti Toplam");
         assert_eq!(s.repair_snippets().unwrap(), 0);
     }
 

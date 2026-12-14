@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::prescan::{canonicalize, strip_tags};
+use crate::prescan::{canonicalize, decode_entities_into, strip_tags};
 
 /// Önizleme uzunluğu (karakter).
 pub const SNIPPET_LEN: usize = 200;
@@ -322,11 +322,12 @@ pub fn snippet(text: &str) -> String {
         Some(end) => &text[end..],
         None => text,
     };
-    let body: Vec<&str> = text
+    let mut body: Vec<&str> = text
         .lines()
         .map(str::trim)
         .filter(|l| !l.starts_with('>'))
         .collect();
+    cut_at_reply_header(&mut body);
     let flat = clean_preview(&body.join(" "));
     // Geriye yalnız noktalama kaldıysa (kesilmiş bağlantının ayracı) boş kalır.
     if !flat.chars().any(char::is_alphanumeric) {
@@ -335,18 +336,133 @@ pub fn snippet(text: &str) -> String {
     truncate_words(&flat, SNIPPET_LEN)
 }
 
-/// Önizlemede okunmayan parçaları atar: bültenlerin görünmez dolgu
-/// karakterleri, doldurulmamış şablon değişkenleri (`{PREHEADER}`,
+/// Alıntının üstündeki yanıt başlığı kaç satır tutuyor (0: başlık değil).
+/// Tanınanlar: `On … wrote:` (uzun başlıkta `wrote:` alt satıra iner),
+/// `… tarihinde şunu yazdı:` ve `-----Original Message-----` ayracı.
+fn reply_header_len(lines: &[&str], i: usize) -> usize {
+    let line = lines[i];
+    let lower = line.to_lowercase();
+    if line.starts_with("---")
+        && (lower.contains("original message") || lower.contains("özgün ileti"))
+    {
+        return 1;
+    }
+    if lower.contains("tarihinde")
+        && (lower.ends_with("şunu yazdı:") || lower.ends_with("tarihinde yazdı:"))
+    {
+        return 1;
+    }
+    if line.starts_with("On ") {
+        if lower.ends_with("wrote:") {
+            return 1;
+        }
+        if lines
+            .get(i + 1)
+            .is_some_and(|n| n.eq_ignore_ascii_case("wrote:"))
+        {
+            return 2;
+        }
+    }
+    0
+}
+
+/// Önizleme yanıt başlığında biter: altı alıntıdır. Başlıktan önce metin
+/// yoksa (alta yazılmış yanıt, yalnız iletilmiş posta) başlık satırı atılır,
+/// devamı kalır.
+fn cut_at_reply_header(lines: &mut Vec<&str>) {
+    let Some((i, len)) = (0..lines.len()).find_map(|i| match reply_header_len(lines, i) {
+        0 => None,
+        len => Some((i, len)),
+    }) else {
+        return;
+    };
+    if lines[..i].iter().any(|l| !l.is_empty()) {
+        lines.truncate(i);
+    } else {
+        lines.drain(i..i + len);
+    }
+}
+
+/// Ayraç çizgisi: yalnız çizgi karakterlerinden oluşan, en az üç karakterlik
+/// sözcük (`=====`, `-----`, `_____`, `***`).
+fn is_separator(word: &str) -> bool {
+    word.chars().count() >= 3
+        && word
+            .chars()
+            .all(|c| matches!(c, '=' | '-' | '_' | '*' | '~' | '#' | '—' | '–' | '·' | '•'))
+}
+
+/// Düz metin seçeneğindeki görsel yer tutucularını atar: `[image: Logo]`,
+/// `[cid:image001.png@…]`.
+fn strip_image_marks(s: &str) -> String {
+    const MAX: usize = 120;
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('[') {
+        let tail = &rest[i..];
+        let head = head_chars(tail, 8).to_ascii_lowercase();
+        let end = (head.starts_with("[image:") || head.starts_with("[cid:"))
+            .then(|| tail.find(']'))
+            .flatten()
+            .filter(|&e| e <= MAX);
+        match end {
+            Some(e) => {
+                out.push_str(&rest[..i]);
+                rest = &tail[e + 1..];
+            }
+            None => {
+                out.push_str(&rest[..=i]);
+                rest = &tail[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Markdown bağlantısının yalnız metnini bırakır: `[metin](https://…)` → `metin`.
+fn strip_markdown_links(s: &str) -> String {
+    const MAX: usize = 300;
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(mid) = rest.find("](") {
+        let target = &rest[mid + 2..];
+        let open = rest[..mid].rfind('[');
+        let close = target.find(')').filter(|&c| c <= 2000);
+        match (open, close) {
+            (Some(open), Some(close)) if mid - open <= MAX && is_link(target) => {
+                out.push_str(&rest[..open]);
+                out.push_str(&rest[open + 1..mid]);
+                rest = &target[close + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..mid + 2]);
+                rest = target;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Önizlemede okunmayan parçaları atar: sızmış HTML varlıkları, görsel yer
+/// tutucuları, ayraç çizgileri, bültenlerin görünmez dolgu karakterleri, doldurulmamış şablon değişkenleri (`{PREHEADER}`,
 /// `{{ad}}`, `*|MC_PREVIEW_TEXT|*`, `%%preheader%%`), bağlantılar ve
 /// bağlantıdan geriye kalan boş ayraçlar. Boşluklar sadeleşir.
 fn clean_preview(s: &str) -> String {
     // Önizleme en çok ~200 karakter; gövdenin başı yeter. Büyük gövdede
     // temizlik doğrusal kalsın.
-    let visible: String = s
-        .chars()
-        .filter(|&c| !is_invisible(c))
-        .take(PREVIEW_SCAN)
-        .collect();
+    let scanned = head_chars(s, PREVIEW_SCAN);
+    // Düz metin seçeneğine sızmış HTML varlıkları (`&nbsp;`, `&amp;`) çözülür.
+    let decoded = if scanned.contains('&') {
+        let mut d = String::with_capacity(scanned.len());
+        decode_entities_into(&mut d, scanned);
+        d
+    } else {
+        scanned.to_owned()
+    };
+    let visible: String = decoded.chars().filter(|&c| !is_invisible(c)).collect();
+    let visible = strip_markdown_links(&strip_image_marks(&visible));
     let mut t = strip_between(&visible, "{{", "}}", |_| true);
     t = strip_between(&t, "{%", "%}", |_| true);
     // Birleştirme etiketleri tek sözcüktür: "CPU %%95, bellek %%80" gibi
@@ -355,7 +471,7 @@ fn clean_preview(s: &str) -> String {
     t = strip_between(&t, "%%", "%%", is_merge_tag);
     let words: Vec<&str> = t
         .split_whitespace()
-        .filter(|w| !is_link(w) && !is_template_token(w))
+        .filter(|w| !is_link(w) && !is_template_token(w) && !is_separator(w))
         .collect();
     // Bağlantı atılınca `( )`, `< >`, `[ ]` kalır; yalnız boş ayraç çiftleri gider.
     let mut kept: Vec<&str> = Vec::with_capacity(words.len());
@@ -620,6 +736,91 @@ mod tests {
         assert!(!has_markup_leak(
             "a < b ve b > c ise <ayse@ornek.com> yazdı"
         ));
+    }
+
+    #[test]
+    fn onizleme_ayrac_cizgilerini_atar() {
+        assert_eq!(
+            snippet("==========================\nHAFTALIK BÜLTEN\n==========================\n\nMerhaba Furkan, üç yeni yazı var."),
+            "HAFTALIK BÜLTEN Merhaba Furkan, üç yeni yazı var."
+        );
+        assert_eq!(
+            snippet("----------------------------------------\nSipariş özeti\n________________________________\nToplam: 120 TL"),
+            "Sipariş özeti Toplam: 120 TL"
+        );
+        assert_eq!(
+            snippet("*** ÖNEMLİ DUYURU ***\n\nBakım cumartesi."),
+            "ÖNEMLİ DUYURU Bakım cumartesi."
+        );
+        // Metnin içindeki kısa tire ve çarpı işaretine dokunulmaz.
+        assert_eq!(
+            snippet("Fiyat 10 - 20 TL arası, 3 * 4 = 12"),
+            "Fiyat 10 - 20 TL arası, 3 * 4 = 12"
+        );
+    }
+
+    #[test]
+    fn onizleme_gorsel_yer_tutucusunu_atar() {
+        assert_eq!(
+            snippet("[image: Logo]\n\nMerhaba Furkan,\nToplantı yarın 10'da."),
+            "Merhaba Furkan, Toplantı yarın 10'da."
+        );
+        assert_eq!(
+            snippet("[cid:image001.png@01DB1234.ABCD]\n\nMerhaba, ekte rapor var."),
+            "Merhaba, ekte rapor var."
+        );
+        // Olağan köşeli ayraç kalır.
+        assert_eq!(
+            snippet("[Acil] Sunucu yanıt vermiyor"),
+            "[Acil] Sunucu yanıt vermiyor"
+        );
+    }
+
+    #[test]
+    fn onizleme_yanit_basliginda_biter() {
+        assert_eq!(
+            snippet("Tamamdır, görüşürüz.\n\nOn Mon, Dec 14, 2026 at 10:00 AM Ayşe Demir <ayse@ornek.com> wrote:\n> Yarın uygun musun?"),
+            "Tamamdır, görüşürüz."
+        );
+        // Uzun başlık iki satıra bölünür.
+        assert_eq!(
+            snippet("Olur.\n\nOn Mon, Dec 14, 2026 at 10:00 AM Ayşe Demir <ayse@ornek.com>\nwrote:\n> Yarın?"),
+            "Olur."
+        );
+        assert_eq!(
+            snippet("Olur.\n\nAyşe Demir <ayse@ornek.com>, 14 Ara 2026 Pzt, 10:00 tarihinde şunu yazdı:\n> Yarın uygun musun?"),
+            "Olur."
+        );
+        assert_eq!(
+            snippet("Teşekkürler.\n\n-----Original Message-----\nFrom: Kerem <k@ornek.com>\nSubject: Rapor\n\nRapor ekte."),
+            "Teşekkürler."
+        );
+        // Başlıktan önce metin yoksa (yalnız iletilmiş posta) içerik kalır.
+        assert_eq!(
+            snippet("-----Original Message-----\nFrom: Kerem\n\nRapor ekte."),
+            "From: Kerem Rapor ekte."
+        );
+        // "yazdı:" ile biten olağan cümle yanıt başlığı değildir.
+        assert_eq!(
+            snippet("Kerem bana şunu yazdı: yarın gelemem.\nSen ne dersin?"),
+            "Kerem bana şunu yazdı: yarın gelemem. Sen ne dersin?"
+        );
+    }
+
+    #[test]
+    fn onizleme_sizmis_varliklari_cozer() {
+        assert_eq!(
+            snippet("Merhaba&nbsp;Furkan, fiyat 100&nbsp;TL &amp; kargo dahil &#8211; iyi günler"),
+            "Merhaba Furkan, fiyat 100 TL & kargo dahil – iyi günler"
+        );
+    }
+
+    #[test]
+    fn onizleme_markdown_baglantisinin_metnini_gosterir() {
+        assert_eq!(
+            snippet("Yeni yazı: [Sakin arayüzler](https://ornek.com/yazi) yayında."),
+            "Yeni yazı: Sakin arayüzler yayında."
+        );
     }
 
     #[test]
