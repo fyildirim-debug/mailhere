@@ -188,12 +188,17 @@ pub fn prefill(url: &str) -> ComposePrefill {
             _ => {}
         }
     }
-    // Aynı adres yalnız ilk geçtiği alanda kalır: kime > bilgi > gizli.
-    let same = |a: &Address, b: &Address| a.email.to_lowercase() == b.email.to_lowercase();
-    out.cc.retain(|c| !out.to.iter().any(|t| same(t, c)));
-    out.bcc
-        .retain(|b| !out.to.iter().chain(&out.cc).any(|x| same(x, b)));
+    normalize(&mut out);
     out
+}
+
+/// Aynı adres yalnız ilk geçtiği alanda kalır: kime > bilgi > gizli. Alanlara
+/// sonradan alıcı ekleyen kabuk (Android niyet ekleri) yeniden çağırır.
+pub fn normalize(p: &mut ComposePrefill) {
+    let same = |a: &Address, b: &Address| a.email.to_lowercase() == b.email.to_lowercase();
+    p.cc.retain(|c| !p.to.iter().any(|t| same(t, c)));
+    p.bcc
+        .retain(|b| !p.to.iter().chain(&p.cc).any(|x| same(x, b)));
 }
 
 /// Konu: tek satır. Satır sonu, sekme ve denetim karakterleri boşluğa iner,
@@ -460,5 +465,19 @@ mod tests {
             prefill("https://ornek.com/?subject=x&body=y"),
             ComposePrefill::new(ComposeMode::New, None)
         );
+    }
+
+    #[test]
+    fn alanlar_arasi_yinelenen_ilk_alanda_kalir() {
+        // Android niyet ekleri (EXTRA_CC vb.) bağlantıdan sonra eklenir; aynı
+        // adres yine yalnız ilk alanda kalır: kime > bilgi > gizli.
+        let mut p = prefill("mailto:ayse@ornek.com?cc=ali@ornek.org");
+        add_recipients(&mut p.cc, "AYSE@ornek.com, can@ornek.net");
+        add_recipients(&mut p.bcc, "ali@ornek.org, can@ornek.net, deniz@ornek.com");
+        normalize(&mut p);
+        let adres = |l: &[Address]| l.iter().map(|a| a.email.clone()).collect::<Vec<_>>();
+        assert_eq!(adres(&p.to), vec!["ayse@ornek.com"]);
+        assert_eq!(adres(&p.cc), vec!["ali@ornek.org", "can@ornek.net"]);
+        assert_eq!(adres(&p.bcc), vec!["deniz@ornek.com"]);
     }
 }

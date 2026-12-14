@@ -37,7 +37,7 @@
   import Onboarding from '../main/Onboarding.svelte';
   import ScheduledView from '../main/ScheduledView.svelte';
   // AMOLED siyah tercihi kabukla birlikte yüklenir ve kök öğeye uygulanır.
-  import './amoled.svelte';
+  import { amoled } from './amoled.svelte';
   import AppBar from './AppBar.svelte';
   import ConfirmSheet from './ConfirmSheet.svelte';
   import Drawer from './Drawer.svelte';
@@ -167,10 +167,11 @@
   });
 
   // Android sistem çubuklarının simgeleri uygulamanın temasını izler (telefon
-  // açık kipteyken uygulama koyu temada olabilir).
+  // açık kipteyken uygulama koyu temada olabilir). Seçilen tema ve AMOLED
+  // tercihi de gider: kabuk sonraki açılışın açılış ekranını ona göre çizer.
   $effect(() => {
     const dark = settings.resolved === 'dark';
-    call('system_bars', { dark }).catch(() => {
+    call('system_bars', { dark, theme: settings.value.theme, black: amoled.on }).catch(() => {
       /* masaüstü tarayıcıda ve eski kabukta komut yok; çubuklar sistem temasında kalır */
     });
   });

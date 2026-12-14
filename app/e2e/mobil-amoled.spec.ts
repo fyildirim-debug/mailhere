@@ -245,3 +245,21 @@ test('sistem çubukları: AMOLED’de de koyu tema simgeleri istenir', async ({ 
   await setTheme(page, 'light');
   await expect.poll(async () => (await bars()).at(-1)).toBe(false);
 });
+
+// Android açılış ekranı telefonun temasını izler; uygulamada seçilen temayı ve
+// AMOLED tercihini kabuk ancak arayüzden öğrenir (`system_bars`) ve sonraki
+// açılışın açılış ekranını ona göre çizer (koyu gri → siyah parlaması olmaz).
+test('kabuk seçilen temayı ve AMOLED tercihini öğrenir (açılış ekranı için)', async ({ page }) => {
+  const bars = () => page.evaluate(() => window.__mh.state.bars);
+  await expect.poll(bars).toEqual({ dark: false, theme: 'system', black: false });
+  await setTheme(page, 'dark');
+  await expect.poll(bars).toEqual({ dark: true, theme: 'dark', black: false });
+  await openGeneral(page);
+  await amoledSwitch(page).click();
+  await expect.poll(bars).toEqual({ dark: true, theme: 'dark', black: true });
+  // Açık temada AMOLED etkisizdir ama tercih olduğu gibi iletilir: kabuk karar verir.
+  await setTheme(page, 'light');
+  await expect.poll(bars).toEqual({ dark: false, theme: 'light', black: true });
+  await amoledSwitch(page).click();
+  await expect.poll(bars).toEqual({ dark: false, theme: 'light', black: false });
+});

@@ -1250,8 +1250,12 @@ export interface Commands {
   notification_status: [Record<string, never>, string];
   /** Android: uygulamanın sistem bildirim ayarlarını açar (izin kalıcı reddedildiyse). */
   notification_settings: [Record<string, never>, null];
-  /** Android: durum ve gezinme çubuğu simgelerini uygulamanın temasına uydurur. */
-  system_bars: [{ dark: boolean }, null];
+  /**
+   * Android: durum ve gezinme çubuğu simgelerini uygulamanın temasına uydurur. `theme`
+   * (seçilen tema) ve `black` (AMOLED siyah tercihi) verilirse kabuk sonraki açılışın
+   * açılış ekranını ve pencere zeminini de buna göre çizer.
+   */
+  system_bars: [{ dark: boolean; theme?: Theme; black?: boolean }, null];
   /** Android: kısa titreşim (kaydırma eşiği, uzun basış onayı, ret); sistemin dokunma geri bildirimi ayarına uyar. */
   haptic: [{ kind: HapticKind }, null];
   /**

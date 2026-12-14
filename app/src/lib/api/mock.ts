@@ -19,6 +19,7 @@ import {
   type EventPayloads,
   type FollowUp,
   type HapticKind,
+  type Theme,
   type LockStatus,
   type Mailbox,
   type MailboxRole,
@@ -93,6 +94,8 @@ export interface MockBackend {
     tags: Tag[];
     /** Mobil kabuğun istediği titreşimler (yalnız kayıt; sahte arka uçta titreşim yok). */
     haptics: HapticKind[];
+    /** Mobil kabuğa en son iletilen tema bilgisi (`system_bars`); çağrılmadıysa `null`. */
+    bars: { dark: boolean; theme?: Theme; black?: boolean } | null;
     /** Parola kilidi (testler kilitli açılışı buradan ve `persist` ile benzetir). */
     lock: MockLock;
   };
@@ -479,6 +482,7 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     trusted: [] as string[],
     tags: empty ? [] : data.tags,
     haptics: [] as HapticKind[],
+    bars: null as { dark: boolean; theme?: Theme; black?: boolean } | null,
     lock: loadLock(!!opts.persist),
   };
   const scheduled = new Map<string, { item: ScheduledItem; msg: OutgoingMessage; timer: ReturnType<typeof setTimeout> }>();
@@ -1821,7 +1825,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     },
     notification_status: () => notifyPerm,
     notification_settings: () => null,
-    system_bars: () => null,
+    system_bars: (args) => {
+      state.bars = { ...args };
+      return null;
+    },
     // Titreşim yok; testler istenen türleri sırasıyla görür.
     haptic: ({ kind }) => {
       state.haptics.push(kind);
