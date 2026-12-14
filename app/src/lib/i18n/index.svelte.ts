@@ -14,9 +14,19 @@ export function setLanguage(lang: Language) {
   if (typeof document !== 'undefined') document.documentElement.lang = lang;
 }
 
-/** Metni çevirir; `{ad}` yer tutucularını doldurur. */
+/** Sayıya göre seçilen biçim: `message[|s]`, `entr[y|ies]`. Sayı `n` ile verilir. */
+const PLURAL = /\[([^\]|]*)\|([^\]|]*)\]/g;
+
+/**
+ * Metni çevirir; `{ad}` yer tutucularını doldurur. `[tekil|çoğul]` ayracı
+ * `n` 1 ise tekil, değilse çoğul biçime döner (İngilizce için; Türkçede yok).
+ */
 export function t(key: MessageKey, params?: Record<string, string | number>): string {
-  const text = dictionaries[i18n.lang][key] ?? tr[key] ?? key;
+  let text = dictionaries[i18n.lang][key] ?? tr[key] ?? key;
+  if (text.includes('[')) {
+    const one = params !== undefined && Number(params.n) === 1;
+    text = text.replace(PLURAL, (_, single: string, many: string) => (one ? single : many));
+  }
   if (!params) return text;
   return text.replace(/\{(\w+)\}/g, (_, k: string) => (k in params ? String(params[k]) : `{${k}}`));
 }
