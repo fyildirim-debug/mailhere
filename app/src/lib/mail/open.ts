@@ -6,7 +6,7 @@
 // e-posta programı yerine Mailhere'nin yazma ekranı açılır (`openMailto`).
 
 import { call, type Address, type ComposePrefill } from '../api';
-import { MAX_PREFILL_TO, parseAddress } from '../util/recipients';
+import { MAX_PREFILL_TO, cleanBody, cleanSubject, parseAddress } from '../util/recipients';
 
 let opener: ((prefill: ComposePrefill) => void) | null = null;
 
@@ -38,28 +38,49 @@ function decode(part: string): string {
 }
 
 /**
- * `mailto:` bağlantısından yeni posta ön dolgusu; `mailto:` değilse null.
+ * `mailto:` bağlantısından yeni posta ön dolgusu (RFC 6068); `mailto:` değilse null.
  *
- * Yalnız alıcılar taşınır: adresin yol kısmı ve `to` parametreleri (virgülle
- * ayrılmış, yüzde kodlu olabilir; geçersiz ve yinelenen adresler atlanır, en
- * çok `MAX_PREFILL_TO`). `subject`, `body`, `cc` ve `bcc` şimdilik taşınmaz:
- * `ComposePrefill` yalnız `to` taşıyor; sözleşme genişlerse burada eklenir.
+ * Taşınanlar: alıcılar (adresin yol kısmı ve `to` alanları), `cc`, `bcc`,
+ * `subject` ve `body`. Adres listeleri virgülle ayrılır, yüzde kodlu olabilir;
+ * geçersiz ve yinelenen adresler atlanır (alan başına en çok `MAX_PREFILL_TO`,
+ * aynı adres yalnız ilk geçtiği alanda: kime > bilgi > gizli). Konu tek satıra
+ * iner, gövde düz metindir; ikisi de boyca sınırlıdır. `+` boşluk değildir.
+ * Başka alan (`attach`, `from`, keyfi başlık) okunmaz. Arka uçtaki
+ * `mh_app::mailto::prefill` ile aynı kurallar.
  */
 export function mailtoPrefill(url: string, accountId: string | null = null): ComposePrefill | null {
   const m = url.trim().match(/^mailto:([^?#]*)(?:\?([^#]*))?/i);
   if (!m) return null;
-  const parts = m[1].split(',').map(decode);
-  try {
-    for (const v of new URLSearchParams(m[2] ?? '').getAll('to')) parts.push(...v.split(','));
-  } catch {
-    /* bozuk sorgu: yalnız yol kısmındaki alıcılar */
+  const lists: Record<'to' | 'cc' | 'bcc', string[]> = { to: m[1].split(',').map(decode), cc: [], bcc: [] };
+  let subject = '';
+  let body = '';
+  for (const field of (m[2] ?? '').split('&')) {
+    const eq = field.indexOf('=');
+    const name = decode(eq < 0 ? field : field.slice(0, eq)).trim().toLowerCase();
+    const value = decode(eq < 0 ? '' : field.slice(eq + 1));
+    if (name === 'to' || name === 'cc' || name === 'bcc') lists[name].push(...value.split(','));
+    else if (name === 'subject') subject ||= cleanSubject(value);
+    else if (name === 'body') body ||= cleanBody(value);
   }
-  const to: Address[] = [];
-  for (const part of parts) {
-    const a = parseAddress(part);
-    if (a && to.length < MAX_PREFILL_TO && !to.some((x) => x.email.toLowerCase() === a.email.toLowerCase())) to.push(a);
-  }
-  return { mode: 'new', messageId: null, to, accountId };
+  const seen = new Set<string>();
+  const pick = (parts: string[]): Address[] => {
+    const out: Address[] = [];
+    for (const part of parts) {
+      const a = parseAddress(part);
+      if (!a || out.length >= MAX_PREFILL_TO || seen.has(a.email.toLowerCase())) continue;
+      seen.add(a.email.toLowerCase());
+      out.push(a);
+    }
+    return out;
+  };
+  const prefill: ComposePrefill = { mode: 'new', messageId: null, to: pick(lists.to), accountId };
+  const cc = pick(lists.cc);
+  const bcc = pick(lists.bcc);
+  if (cc.length) prefill.cc = cc;
+  if (bcc.length) prefill.bcc = bcc;
+  if (subject) prefill.subject = subject;
+  if (body) prefill.body = body;
+  return prefill;
 }
 
 /** `mailto:` bağlantısını Mailhere'nin yazma ekranında açar; `mailto:` değilse false. */

@@ -18,9 +18,39 @@ describe('mailto ön dolgusu', () => {
     expect(p?.accountId).toBe('demo-is');
   });
 
-  it('konu, gövde, bilgi ve gizli şimdilik taşınmaz; geçersiz adres atlanır', () => {
-    const p = mailtoPrefill('mailto:ayril@tasarimnotlari.co,bozuk?subject=ayril&body=x&cc=k@ornek.com&bcc=g@ornek.com');
-    expect(p).toEqual({ mode: 'new', messageId: null, to: [{ name: null, email: 'ayril@tasarimnotlari.co' }], accountId: null });
+  it('konu, gövde, bilgi ve gizli taşınır; geçersiz adres atlanır', () => {
+    const p = mailtoPrefill('mailto:ayril@tasarimnotlari.co,bozuk?subject=ayril&body=x&cc=k@ornek.com,yok&bcc=g@ornek.com');
+    expect(p).toEqual({
+      mode: 'new',
+      messageId: null,
+      to: [{ name: null, email: 'ayril@tasarimnotlari.co' }],
+      accountId: null,
+      cc: [{ name: null, email: 'k@ornek.com' }],
+      bcc: [{ name: null, email: 'g@ornek.com' }],
+      subject: 'ayril',
+      body: 'x',
+    });
+  });
+
+  it('konu tek satıra iner, gövdede satır sonu kalır, `+` boşluk değildir', () => {
+    const p = mailtoPrefill('mailto:?subject=Selam%0D%0ABcc%3A%20x%40y.z&body=1+1%0D%0Aiki%0Duc%00&SUBJECT=ikinci');
+    expect(p?.subject).toBe('Selam Bcc: x@y.z');
+    expect(p?.body).toBe('1+1\niki\nuc');
+    // Uzunluk sınırı: konu 255, gövde 8000 karakter.
+    const long = mailtoPrefill(`mailto:?subject=${'k'.repeat(999)}&body=${'g'.repeat(20000)}`);
+    expect(long?.subject).toHaveLength(255);
+    expect(long?.body).toHaveLength(8000);
+    // Yalnız boşluk olan alan taşınmaz.
+    const empty = mailtoPrefill('mailto:a@ornek.com?subject=%20&body=%0A');
+    expect(empty?.subject).toBeUndefined();
+    expect(empty?.body).toBeUndefined();
+  });
+
+  it('aynı adres yalnız ilk geçtiği alanda kalır: kime > bilgi > gizli', () => {
+    const p = mailtoPrefill('mailto:a@x.com?bcc=A@x.com,c@x.com,b@x.com&cc=a@X.com,b@x.com');
+    expect(p?.to?.map((a) => a.email)).toEqual(['a@x.com']);
+    expect(p?.cc?.map((a) => a.email)).toEqual(['b@x.com']);
+    expect(p?.bcc?.map((a) => a.email)).toEqual(['c@x.com']);
   });
 
   it('alıcısız mailto boş yeni posta açar; mailto olmayan adres null', () => {
@@ -58,7 +88,7 @@ describe('openExternal: mailto Mailhere’de açılır', () => {
     expect(calls).toEqual([
       {
         name: 'open_compose',
-        args: { prefill: { mode: 'new', messageId: null, to: [{ name: null, email: 'destek@ornek.com' }], accountId: 'demo-is' } },
+        args: { prefill: { mode: 'new', messageId: null, to: [{ name: null, email: 'destek@ornek.com' }], accountId: 'demo-is', subject: 'Yardım' } },
       },
     ]);
     // `link_open` (dış program) çağrılmadı.

@@ -46,6 +46,15 @@
     /** Yeni postanın gönderen hesabı (kişi kartının postasının hesabı). */
     initialFrom?: string | null;
     /**
+     * Yeni postada hazır gelen bilgi ve gizli alıcılar, konu ve gövde metni
+     * (`mailto:` bağlantısı). Alıcılar gibi değişiklik sayılmaz: dokunmadan
+     * kapatılırsa taslak kalmaz.
+     */
+    initialCc?: Address[];
+    initialBcc?: Address[];
+    initialSubject?: string;
+    initialText?: string;
+    /**
      * Metnin başına yazılacak hazır metin (mobil yanıt alanından "tam ekran
      * yaz"): değişiklik sayılır, taslağa kaydedilir; imleç sonunda durur.
      */
@@ -61,7 +70,20 @@
     onsent?: (info: { id: string; sendAt: number; msg: OutgoingMessage }) => void;
   }
 
-  let { mode, messageId, initialTo = [], initialFrom = null, initialBody = '', embedded = false, onclose, onsent }: Props = $props();
+  let {
+    mode,
+    messageId,
+    initialTo = [],
+    initialFrom = null,
+    initialCc = [],
+    initialBcc = [],
+    initialSubject = '',
+    initialText = '',
+    initialBody = '',
+    embedded = false,
+    onclose,
+    onsent,
+  }: Props = $props();
 
   let accounts = $state<Account[]>([]);
   let fromId = $state<string>('');
@@ -271,7 +293,15 @@
     accounts = await call('accounts_list');
     if (embedded) void loadRecentPeople();
     fromId = (accounts.find((a) => a.id === initialFrom) ?? accounts[0])?.id ?? '';
-    if (messageId == null && initialTo.length) to = [...initialTo];
+    if (messageId == null) {
+      if (initialTo.length) to = [...initialTo];
+      if (initialCc.length) cc = [...initialCc];
+      if (initialBcc.length) bcc = [...initialBcc];
+      showCc = cc.length > 0;
+      showBcc = bcc.length > 0;
+      if (initialSubject) subject = initialSubject;
+      if (initialText) body = initialText;
+    }
     if (messageId != null) {
       try {
         const d = await call('message_get', { id: messageId });
@@ -294,7 +324,9 @@
     setTimeout(() => {
       if (to.length && bodyEl) {
         bodyEl.focus();
-        bodyEl.setSelectionRange(carriedText.length, carriedText.length);
+        // Taşınan metnin sonunda; hazır gövdeyle gelen yeni postada gövdenin sonunda.
+        const caret = carriedText ? carriedText.length : messageId == null ? body.length : 0;
+        bodyEl.setSelectionRange(caret, caret);
         bodyEl.scrollTop = 0;
       } else document.getElementById('compose-to')?.focus();
     });

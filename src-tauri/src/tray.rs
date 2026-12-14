@@ -220,12 +220,7 @@ fn on_menu(app: &AppHandle, event: MenuEvent) {
         "compose" => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                let prefill = ComposePrefill {
-                    mode: ComposeMode::New,
-                    message_id: None,
-                    to: Vec::new(),
-                    account_id: None,
-                };
+                let prefill = ComposePrefill::new(ComposeMode::New, None);
                 if let Err(e) = crate::windows::open_compose(&app, &prefill) {
                     tracing::warn!(error = %e, "yazma penceresi açılamadı");
                 }

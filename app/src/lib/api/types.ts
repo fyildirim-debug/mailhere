@@ -570,6 +570,12 @@ export interface ComposePrefill {
   to?: Address[];
   /** Yeni postanın gönderileceği hesap (ör. kişi kartının postasının hesabı); yoksa ilk hesap. */
   accountId?: AccountId | null;
+  /** Yeni postada önceden doldurulan bilgi ve gizli alıcılar (`mailto:` bağlantısı). */
+  cc?: Address[];
+  bcc?: Address[];
+  /** Yeni postanın konusu (tek satır) ve düz metin gövdesi (`mailto:` bağlantısı). */
+  subject?: string | null;
+  body?: string | null;
 }
 
 // ------------------------------------------------------------------ eşitleme
@@ -907,7 +913,8 @@ export interface ChangedEvent {
 /**
  * Mobil kabuk bu rotayı açmalı (Android `Platform::open_compose`, yeni pencere
  * yerine). Biçim yazma penceresi rotasıyla aynı, karma işareti olmadan:
- * `compose/<kip>/<id>?from=<hesap>&to=<Ad <adres>>` (`route.svelte.ts` çözer).
+ * `compose/<kip>/<id>?from=<hesap>&to=<Ad <adres>>&cc=…&bcc=…&subject=…&body=…`
+ * (`route.svelte.ts` çözer).
  */
 export interface NavigateEvent {
   route: string;

@@ -1073,6 +1073,34 @@ pub struct ComposePrefill {
     /// postanın hesabı); yoksa ilk hesap.
     #[serde(default)]
     pub account_id: Option<AccountId>,
+    /// Yeni postada önceden doldurulan bilgi alıcıları (`mailto:` bağlantısı).
+    #[serde(default)]
+    pub cc: Vec<Address>,
+    /// Yeni postada önceden doldurulan gizli alıcılar (`mailto:` bağlantısı).
+    #[serde(default)]
+    pub bcc: Vec<Address>,
+    /// Yeni postanın konusu (`mailto:` bağlantısı); tek satır.
+    #[serde(default)]
+    pub subject: Option<String>,
+    /// Yeni postanın gövde metni (`mailto:` bağlantısı); düz metin.
+    #[serde(default)]
+    pub body: Option<String>,
+}
+
+impl ComposePrefill {
+    /// Alıcısız, konusuz ön bilgi: yalnız kip ve (varsa) kaynak posta.
+    pub fn new(mode: ComposeMode, message_id: Option<MessageId>) -> Self {
+        Self {
+            mode,
+            message_id,
+            to: Vec::new(),
+            account_id: None,
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: None,
+            body: None,
+        }
+    }
 }
 
 // ------------------------------------------------------------------ eşitleme

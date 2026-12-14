@@ -28,9 +28,14 @@
     from: string | null;
     /** Okuma ekranının yanıt alanından taşınan metin. */
     body?: string;
+    /** `mailto:` bağlantısından hazır gelen bilgi ve gizli alıcılar, konu ve gövde. */
+    cc?: Address[];
+    bcc?: Address[];
+    subject?: string;
+    text?: string;
   }
 
-  let { mode, id, to, from, body = '' }: Props = $props();
+  let { mode, id, to, from, body = '', cc = [], bcc = [], subject = '', text = '' }: Props = $props();
 
   let win = $state<ComposeWindow>();
 
@@ -117,7 +122,7 @@
 </AppBar>
 
 <div class="body">
-  <ComposeWindow bind:this={win} embedded {mode} messageId={id} initialTo={to} initialFrom={from} initialBody={body} onclose={close} onsent={sent} />
+  <ComposeWindow bind:this={win} embedded {mode} messageId={id} initialTo={to} initialFrom={from} initialCc={cc} initialBcc={bcc} initialSubject={subject} initialText={text} initialBody={body} onclose={close} onsent={sent} />
 </div>
 
 <style>

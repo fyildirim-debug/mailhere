@@ -98,7 +98,9 @@
     // Android kabuğu (Platform::open_compose) yazma rotasını olayla verir.
     const offNav = on(EVENTS.navigate, (p) => {
       const r = parseRoute(p.route);
-      if (r.name === 'compose') openCompose({ name: 'compose', mode: r.mode, id: r.id, to: r.to, from: r.from });
+      if (r.name === 'compose') {
+        openCompose({ name: 'compose', mode: r.mode, id: r.id, to: r.to, from: r.from, cc: r.cc, bcc: r.bcc, subject: r.subject, text: r.text });
+      }
     });
     // Arka plandan dönüşte ve ağ değişince ölü bağlantılar yenilenir.
     const offWake = watchWake({ background: true });
@@ -119,7 +121,17 @@
   type ComposeScreen = Extract<MobileScreen, { name: 'compose' }>;
 
   function composeScreen(p: ComposePrefill): ComposeScreen {
-    return { name: 'compose', mode: p.mode, id: p.messageId, to: p.to ?? [], from: p.accountId ?? null };
+    return {
+      name: 'compose',
+      mode: p.mode,
+      id: p.messageId,
+      to: p.to ?? [],
+      from: p.accountId ?? null,
+      cc: p.cc ?? [],
+      bcc: p.bcc ?? [],
+      subject: p.subject ?? '',
+      text: p.body ?? '',
+    };
   }
 
   /** Yazma ekranını iter; zaten yazılıyorsa yerine geçer (eskisi sökülürken taslağa yazılır). */
@@ -335,7 +347,17 @@
       <!-- Her yazma isteği yeni ekran: yerine geçen istek eskisini söker (taslağa yazar). -->
       {#key screen}
         <div class="m-screen pushed">
-          <MobileCompose mode={screen.mode} id={screen.id} to={screen.to} from={screen.from} body={screen.body} />
+          <MobileCompose
+            mode={screen.mode}
+            id={screen.id}
+            to={screen.to}
+            from={screen.from}
+            body={screen.body}
+            cc={screen.cc}
+            bcc={screen.bcc}
+            subject={screen.subject}
+            text={screen.text}
+          />
         </div>
       {/key}
     {:else if screen.name === 'settings'}

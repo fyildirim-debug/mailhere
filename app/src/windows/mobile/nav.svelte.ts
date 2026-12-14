@@ -23,7 +23,20 @@ export type MobileScreen =
    * rotasından) dolu gelir; `body` okuma ekranının yanıt alanından "tam ekran
    * yaz" ile taşınan metindir.
    */
-  | { name: 'compose'; mode: ComposeMode; id: MessageId | null; to: Address[]; from: string | null; body?: string }
+  | {
+      name: 'compose';
+      mode: ComposeMode;
+      id: MessageId | null;
+      to: Address[];
+      from: string | null;
+      /** Yanıt alanından taşınan metin (değişiklik sayılır, taslağa yazılır). */
+      body?: string;
+      /** `mailto:` bağlantısından hazır gelenler (değişiklik sayılmaz). */
+      cc?: Address[];
+      bcc?: Address[];
+      subject?: string;
+      text?: string;
+    }
   /** Ayarlar: `section` boşsa bölüm listesi; her bölüm ayrı ekran olarak itilir. */
   | { name: 'settings'; section: SettingsSection | null }
   /** Planlanmış gönderimler (giden kutusu); çekmeceden açılır. */

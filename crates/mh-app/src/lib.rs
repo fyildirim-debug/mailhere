@@ -30,6 +30,7 @@ pub mod followups;
 pub mod headless;
 pub mod lock;
 pub mod logging;
+pub mod mailto;
 pub mod notify;
 pub mod notify_actions;
 pub mod otp;

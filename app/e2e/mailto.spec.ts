@@ -29,6 +29,34 @@ test('postadaki mailto bağlantısı Mailhere yazma penceresini alıcıyla açar
   const accountId = await page.evaluate(() => window.__mh.state.messages.find((m) => m.subject === 'Renk, ışık ve odak')!.accountId);
   expect(new URL(popup.url().replace('/#/', '/')).searchParams.get('from')).toBe(accountId);
   await expect(popup.locator('#compose-from')).toHaveValue(accountId);
-  // Konu şimdilik taşınmaz (ComposePrefill yalnız alıcı taşıyor).
-  await expect(popup.locator('#compose-subject')).toHaveValue('');
+  // Bağlantıdaki konu da taşınır (`?subject=ayril`).
+  await expect(popup.locator('#compose-subject')).toHaveValue('ayril');
+});
+
+// İşletim sisteminin e-posta bağlantısı (`mailhere mailto:…`) yazma penceresini
+// bu rotayla açar: bilgi, gizli, konu ve gövde dolu gelir.
+test('yazma rotası bilgi ve gizli alıcıyı, konuyu ve gövdeyi doldurur', async ({ page }) => {
+  const q = new URLSearchParams();
+  q.append('to', 'Ayşe Demir <ayse@ornek.com>');
+  q.append('cc', 'ali@ornek.org');
+  q.append('bcc', 'gizli@ornek.com');
+  q.append('subject', 'Toplantı notu');
+  q.append('body', 'Merhaba,\nyarın görüşelim.');
+  await page.goto(`/#/compose/new/0?${q}`);
+
+  await expect(page.getByRole('button', { name: 'Ayşe Demir alıcısını kaldır' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'ali@ornek.org alıcısını kaldır' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'gizli@ornek.com alıcısını kaldır' })).toBeVisible();
+  await expect(page.locator('#compose-subject')).toHaveValue('Toplantı notu');
+  const body = page.getByRole('textbox', { name: 'Posta metni' });
+  await expect(body).toHaveValue('Merhaba,\nyarın görüşelim.');
+  // Alıcı dolu geldiğinden imleç gövdenin sonunda bekler.
+  await expect(body).toBeFocused();
+  expect(await body.evaluate((el: HTMLTextAreaElement) => el.selectionStart)).toBe('Merhaba,\nyarın görüşelim.'.length);
+
+  // Hazır gelen içerik değişiklik sayılmaz: dokunmadan kapatınca taslak kalmaz.
+  const drafts = () => page.evaluate(() => window.__mh.state.messages.filter((m) => m.subject === 'Toplantı notu').length);
+  await page.evaluate(() => window.dispatchEvent(new Event('mh-close-requested')));
+  await page.waitForTimeout(300);
+  expect(await drafts()).toBe(0);
 });
