@@ -718,6 +718,14 @@ export interface UpdateInfo {
  */
 export type UpdateSource = 'app' | 'store';
 
+/** Mailhere işletim sisteminin varsayılan posta uygulaması mı (`default_mail_get`; yalnız masaüstü). */
+export interface DefaultMailState {
+  /** `mailto:` bağlantılarını Mailhere açıyor. */
+  isDefault: boolean;
+  /** Varsayılanı uygulama değiştiremez (Windows): düğme sistemin ayar sayfasını açar, seçimi kullanıcı yapar. */
+  viaSettings: boolean;
+}
+
 // --------------------------------------------------------- parola kilidi
 
 /**
@@ -1208,6 +1216,16 @@ export interface Commands {
    * AppImage'da açıcı paketin ortam değişkenlerinden arındırılır (yoksa tarayıcı açılmaz).
    */
   link_open: [{ url: string }, null];
+  /**
+   * Yalnız masaüstü: Mailhere varsayılan posta uygulaması mı (başka uygulamalardaki `mailto:`
+   * bağlantıları Mailhere'nin yazma penceresini açar). Linux `mimeapps.list`, Windows kullanıcı seçimi.
+   */
+  default_mail_get: [Record<string, never>, DefaultMailState];
+  /**
+   * Mailhere'yi varsayılan yapar ve son durumu döner. Linux'ta doğrudan; Windows'ta
+   * (`viaSettings`) sistemin "Varsayılan uygulamalar" sayfasını açar, durum değişmeden döner.
+   */
+  default_mail_set: [Record<string, never>, DefaultMailState];
 
   // Yalnız mobil kabuk (Android; masaüstü kabukta tanımlı değil)
   /**

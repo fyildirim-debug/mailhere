@@ -56,6 +56,8 @@
     "allow-update-source",
     "allow-autostart-get",
     "allow-autostart-set",
+    "allow-default-mail-get",
+    "allow-default-mail-set",
     "allow-oauth-providers",
     "allow-oauth-sign-in",
     "allow-account-add-oauth",

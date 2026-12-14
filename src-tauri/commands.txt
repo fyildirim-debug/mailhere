@@ -14,3 +14,5 @@ update_source
 autostart_get
 autostart_set
 link_open
+default_mail_get
+default_mail_set

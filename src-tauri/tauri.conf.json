@@ -57,7 +57,11 @@
     ],
     "linux": {
       "deb": {
-        "section": "mail"
+        "section": "mail",
+        "desktopTemplate": "linux/mailhere.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/mailhere.desktop"
       }
     },
     "windows": {
@@ -67,7 +71,8 @@
       },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["Turkish", "English"]
+        "languages": ["Turkish", "English"],
+        "installerHooks": "windows/hooks.nsh"
       }
     }
   },

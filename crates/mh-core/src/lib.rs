@@ -1411,6 +1411,18 @@ pub enum UpdateSource {
     Store,
 }
 
+/// Mailhere işletim sisteminin varsayılan posta uygulaması mı
+/// (`default_mail_get`; yalnız masaüstü).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultMailState {
+    /// `mailto:` bağlantılarını Mailhere açıyor.
+    pub is_default: bool,
+    /// Varsayılanı uygulama değiştiremez (Windows): "Varsayılan yap" sistemin
+    /// ayar sayfasını açar, seçimi kullanıcı orada yapar.
+    pub via_settings: bool,
+}
+
 // --------------------------------------------------------- parola kilidi
 
 /// Parola kilidinin durumu (`lock_status`; `mh:lock` olayı aynı yapıyı taşır).

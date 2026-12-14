@@ -1381,6 +1381,16 @@ export const tr = {
   'older.retry': 'Daha eski postalar henüz hazır değil. Biraz sonra yeniden dene.',
   // Microsoft Store kurulumu: güncellemeyi Store kurar.
   'set.storeUpdates': 'Bu kurulum Microsoft Store\'dan. Güncellemeleri Store kurar; denetlemek için Microsoft Store › Kitaplık\'ı aç.',
+  // Varsayılan posta uygulaması (yalnız masaüstü).
+  'set.mailLinks': 'E-posta bağlantıları',
+  'set.defaultMail': 'Varsayılan posta uygulaması',
+  'set.defaultMail.hint': 'Tarayıcıda ya da başka bir uygulamada e-posta bağlantısına tıklayınca Mailhere\'nin yazma penceresi açılır.',
+  'set.defaultMail.hintSettings': 'Windows varsayılanı yalnız senin seçmene izin verir. Açılan sayfada e-posta bağlantıları (MAILTO) için Mailhere\'yi seç.',
+  'set.defaultMail.hintOn': 'Başka uygulamalardaki e-posta bağlantıları Mailhere\'nin yazma penceresini açıyor.',
+  'set.defaultMail.on': 'Mailhere varsayılan',
+  'set.defaultMail.set': 'Varsayılan yap',
+  'set.defaultMail.openSettings': 'Windows ayarlarını aç',
+  'set.defaultMail.done': 'Mailhere artık varsayılan posta uygulaması.',
 } as const;
 
 export type MessageKey = keyof typeof tr;

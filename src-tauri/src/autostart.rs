@@ -86,7 +86,7 @@ pub fn launch_path(current_exe: &Path, appimage: Option<&Path>, appdir: Option<&
     current_exe.to_path_buf()
 }
 
-fn current_launch_path() -> io::Result<PathBuf> {
+pub(crate) fn current_launch_path() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let image = std::env::var_os("APPIMAGE").map(PathBuf::from);
     let dir = std::env::var_os("APPDIR").map(PathBuf::from);
@@ -140,13 +140,13 @@ pub mod xdg {
     use super::{Backend, Entry, ENTRY_NAME, HIDDEN_ARG};
 
     /// Masaüstü girdisi dize değeri kaçışı (`\` → `\\`).
-    fn desktop_string(s: &str) -> String {
+    pub(crate) fn desktop_string(s: &str) -> String {
         s.replace('\\', "\\\\")
     }
 
     /// `Exec` için tek argüman: tırnaklanır; `"`, `` ` ``, `$`, `\` kaçışlanır,
     /// `%` ikilenir, ardından dize kaçışı uygulanır (Desktop Entry belirtimi).
-    fn exec_arg(s: &str) -> String {
+    pub(crate) fn exec_arg(s: &str) -> String {
         let mut quoted = String::with_capacity(s.len() + 2);
         quoted.push('"');
         for c in s.chars() {
@@ -165,7 +165,7 @@ pub mod xdg {
 
     /// Yolun masaüstü girdisine yazılabilir hali; UTF-8 değilse ya da denetim
     /// karakteri taşıyorsa `None` (girdi satır temellidir).
-    fn entry_path(exe: &Path) -> Option<&str> {
+    pub(crate) fn entry_path(exe: &Path) -> Option<&str> {
         exe.to_str().filter(|s| !s.chars().any(char::is_control))
     }
 

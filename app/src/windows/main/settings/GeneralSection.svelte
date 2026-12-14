@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { toAppError, type Density, type Language, type Theme } from '../../../lib/api';
+  import { toAppError, type DefaultMailState, type Density, type Language, type Theme } from '../../../lib/api';
   import { autostart, setAutostart } from '../../../lib/autostart';
+  import { defaultMail, setDefaultMail } from '../../../lib/defaultMail';
+  import Icon from '../../../lib/ui/Icon.svelte';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import { isMobileShell } from '../../../lib/shell';
   import { showToast } from '../../../lib/ui/toast.svelte';
@@ -51,6 +53,32 @@
       showToast({ text: t('toast.error', { message: toAppError(e).message }) });
     } finally {
       autoBusy = false;
+    }
+  }
+
+  // Varsayılan posta uygulaması (yalnız masaüstü): komut yoksa satır gizli.
+  // Windows'ta seçimi kullanıcı sistem ayarlarında yapar; pencereye dönünce
+  // durum yeniden okunur.
+  let mail = $state<DefaultMailState | null>(null);
+  let mailBusy = $state(false);
+  $effect(() => {
+    if (isMobileShell) return;
+    const refresh = () => void defaultMail().then((m) => (mail = m));
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  });
+
+  async function makeDefault() {
+    if (mailBusy) return;
+    mailBusy = true;
+    try {
+      mail = await setDefaultMail();
+      if (mail.isDefault) showToast({ text: t('set.defaultMail.done') });
+    } catch (e) {
+      showToast({ text: t('toast.error', { message: toAppError(e).message }) });
+    } finally {
+      mailBusy = false;
     }
   }
 </script>
@@ -148,6 +176,24 @@
   </div>
 {/if}
 
+{#if mail !== null}
+  <h3 class="set-h">{t('set.mailLinks')}</h3>
+  <div class="set-row top">
+    <span class="set-name"
+      >{t('set.defaultMail')}<span class="set-hint"
+        >{t(mail.isDefault ? 'set.defaultMail.hintOn' : mail.viaSettings ? 'set.defaultMail.hintSettings' : 'set.defaultMail.hint')}</span
+      ></span
+    >
+    {#if mail.isDefault}
+      <span class="ok"><Icon name="check" size={16} />{t('set.defaultMail.on')}</span>
+    {:else}
+      <button class="btn-soft" aria-busy={mailBusy} onclick={makeDefault}>
+        {t(mail.viaSettings ? 'set.defaultMail.openSettings' : 'set.defaultMail.set')}
+      </button>
+    {/if}
+  </div>
+{/if}
+
 <style>
   .page {
     font-size: var(--fs-title);
@@ -157,5 +203,13 @@
 
   .set-h:first-of-type {
     margin-top: 20px;
+  }
+
+  .ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    color: var(--ok-text);
   }
 </style>

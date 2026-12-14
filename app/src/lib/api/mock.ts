@@ -15,6 +15,7 @@ import {
   type CommandName,
   type CommandResult,
   type Counts,
+  type DefaultMailState,
   type EventPayloads,
   type FollowUp,
   type HapticKind,
@@ -79,6 +80,8 @@ export interface MockBackend {
     messages: MessageDetail[];
     settings: Settings;
     rules: Rule[];
+    /** Varsayılan posta uygulaması; `settingsOpened`: sistem ayar sayfası kaç kez açıldı. */
+    defaultMail: DefaultMailState & { settingsOpened: number };
     /** Yanıt hatırlatmaları: posta kimliği → an. */
     followUps: Record<number, { at: number; createdAt: number }>;
     /** Elekte bekleyen posta kimlikleri. */
@@ -448,7 +451,11 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const now = () => (opts.now ? opts.now.getTime() : Date.now());
   const data = createDemoData(opts.now ?? new Date());
   const empty = !!opts.empty || consumeWiped(!!opts.persist);
+  // `?varsayilan=evet`: Mailhere zaten varsayılan; `?varsayilan=ayar`: Windows
+  // gibi, varsayılanı yalnız kullanıcı sistem ayarlarından seçebilir.
+  const mailParam = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('varsayilan') : null;
   const state = {
+    defaultMail: { isDefault: mailParam === 'evet', viaSettings: mailParam === 'ayar', settingsOpened: 0 },
     accounts: empty ? [] : data.accounts,
     mailboxes: empty ? [] : data.mailboxes,
     messages: empty ? [] : data.messages,
@@ -1771,6 +1778,13 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     autostart_set: ({ on }) => {
       autostart = on;
       return autostart;
+    },
+    // Yalnız masaüstü: varsayılan posta uygulaması.
+    default_mail_get: () => ({ isDefault: state.defaultMail.isDefault, viaSettings: state.defaultMail.viaSettings }),
+    default_mail_set: () => {
+      if (state.defaultMail.viaSettings) state.defaultMail.settingsOpened += 1;
+      else state.defaultMail.isDefault = true;
+      return { isDefault: state.defaultMail.isDefault, viaSettings: state.defaultMail.viaSettings };
     },
     // Yalnız masaüstü: tarayıcıda dış bağlantı.
     link_open: ({ url }) => {

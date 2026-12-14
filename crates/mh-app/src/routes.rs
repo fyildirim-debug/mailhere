@@ -65,7 +65,11 @@ pub fn compose_route(prefill: &ComposePrefill) -> String {
         if let Some(id) = from {
             q.append_pair("from", id);
         }
-        for (key, list) in [("to", &prefill.to), ("cc", &prefill.cc), ("bcc", &prefill.bcc)] {
+        for (key, list) in [
+            ("to", &prefill.to),
+            ("cc", &prefill.cc),
+            ("bcc", &prefill.bcc),
+        ] {
             for a in list
                 .iter()
                 .filter(|a| a.email.contains('@') && !a.email.chars().any(char::is_whitespace))

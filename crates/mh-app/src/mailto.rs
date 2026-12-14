@@ -385,7 +385,8 @@ mod tests {
         assert_eq!(p.subject.as_deref(), Some("1+1"));
         assert_eq!(p.body.as_deref(), Some("a+b"));
         // İlk konu ve ilk gövde geçerlidir; boş olan yok sayılır.
-        let p = prefill("mailto:?subject=&subject=%20%20&subject=Bir&subject=Iki&body=&body=x&body=y");
+        let p =
+            prefill("mailto:?subject=&subject=%20%20&subject=Bir&subject=Iki&body=&body=x&body=y");
         assert_eq!(p.subject.as_deref(), Some("Bir"));
         assert_eq!(p.body.as_deref(), Some("x"));
         // Alan yoksa boş.
@@ -421,7 +422,10 @@ mod tests {
         let p = prefill("mailto:ayse@ornek.com?cc=ali@ornek.org,Can%20Kaya%20%3Ccan@ornek.net%3E&bcc=gizli@ornek.com&cc=bozuk&CC=dil@ornek.com");
         let e = |v: &[Address]| v.iter().map(|a| a.email.clone()).collect::<Vec<_>>();
         assert_eq!(e(&p.to), ["ayse@ornek.com"]);
-        assert_eq!(e(&p.cc), ["ali@ornek.org", "can@ornek.net", "dil@ornek.com"]);
+        assert_eq!(
+            e(&p.cc),
+            ["ali@ornek.org", "can@ornek.net", "dil@ornek.com"]
+        );
         assert_eq!(p.cc[1].name.as_deref(), Some("Can Kaya"));
         assert_eq!(e(&p.bcc), ["gizli@ornek.com"]);
         // Aynı adres yalnız ilk geçtiği alanda kalır: kime > bilgi > gizli.
@@ -440,7 +444,9 @@ mod tests {
 
     #[test]
     fn baska_alanlar_okunmaz() {
-        let p = prefill("mailto:ayse@ornek.com?attach=/etc/passwd&from=x@y.z&in-reply-to=%3Cid%3E&x-baslik=1");
+        let p = prefill(
+            "mailto:ayse@ornek.com?attach=/etc/passwd&from=x@y.z&in-reply-to=%3Cid%3E&x-baslik=1",
+        );
         assert_eq!(p, {
             let mut beklenen = ComposePrefill::new(ComposeMode::New, None);
             beklenen.to = vec![Address::new(None, "ayse@ornek.com")];

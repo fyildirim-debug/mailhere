@@ -1365,4 +1365,14 @@ export const en: Record<MessageKey, string> = {
   'older.retry': 'Older mail is not ready yet. Try again in a moment.',
   // Microsoft Store install: the Store installs updates.
   'set.storeUpdates': 'This copy comes from the Microsoft Store. The Store installs updates; open Microsoft Store › Library to check.',
+  // Default mail app (desktop only).
+  'set.mailLinks': 'Email links',
+  'set.defaultMail': 'Default mail app',
+  'set.defaultMail.hint': 'Clicking an email link in the browser or another app opens Mailhere\'s compose window.',
+  'set.defaultMail.hintSettings': 'Windows only lets you choose the default. On the page that opens, pick Mailhere for email links (MAILTO).',
+  'set.defaultMail.hintOn': 'Email links in other apps open Mailhere\'s compose window.',
+  'set.defaultMail.on': 'Mailhere is the default',
+  'set.defaultMail.set': 'Make default',
+  'set.defaultMail.openSettings': 'Open Windows settings',
+  'set.defaultMail.done': 'Mailhere is now the default mail app.',
 };

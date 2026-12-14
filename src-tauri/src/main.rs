@@ -6,6 +6,7 @@
 
 mod autostart;
 mod clipboard;
+mod default_mail;
 mod files;
 mod links;
 mod logfile;
@@ -94,8 +95,11 @@ fn setup(app: &mut App, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
     }
 
     // Açılış kaydından (`--tepside`) gelindiyse pencere açılmaz, yalnız tepsi.
+    // E-posta bağlantısından (`mailhere mailto:…`) gelindiyse yalnız yazma
+    // penceresi açılır; kilitliyse önce kilit ekranı (bağlantı bekler).
     let hidden = autostart::hidden_start();
-    if !hidden {
+    let mailto = default_mail::mailto_arg(std::env::args_os().skip(1));
+    if !hidden && (mailto.is_none() || mh_app::lock::is_locked(&handle)) {
         windows::create_main(&handle)?;
     }
     if let Err(e) = tray::create(&handle) {
@@ -108,6 +112,10 @@ fn setup(app: &mut App, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
     tray::refresh(&handle);
     if mh_app::lock::is_locked(&handle) {
         platform::locked_start(&handle, hidden);
+    }
+    default_mail::init(&handle);
+    if let Some(url) = mailto {
+        default_mail::open(&handle, &url);
     }
 
     // Tanıtım kipinde ekran görüntüsü otomasyonu: N saniye sonra örnek kart.
@@ -147,9 +155,12 @@ fn main() {
 
     let app = tauri::Builder::default()
         // İkinci açılış yeni süreç başlatmaz; ana pencereyi öne getirir
-        // (açılış kaydından gelen `--tepside` getirmez).
+        // (açılış kaydından gelen `--tepside` getirmez). E-posta bağlantısıyla
+        // gelen (`mailhere mailto:…`) yalnız yazma penceresini açar.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if !autostart::is_hidden_args(args.iter().skip(1)) {
+            if let Some(url) = default_mail::mailto_arg(args.iter().skip(1)) {
+                default_mail::open(app, &url);
+            } else if !autostart::is_hidden_args(args.iter().skip(1)) {
                 windows::show_main(app);
             }
         }))
@@ -175,6 +186,8 @@ fn main() {
             autostart::autostart_get,
             autostart::autostart_set,
             links::link_open,
+            default_mail::default_mail_get,
+            default_mail::default_mail_set,
         ]))
         .build(tauri::generate_context!())
         .expect("Mailhere başlatılamadı");

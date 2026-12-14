@@ -24,6 +24,8 @@ pub struct DesktopState {
     pub cards: Mutex<Vec<(Instant, NotifyEvent)>>,
     /// Bildirim penceresi açık ve kartları dinliyor (`notify_pending` çağrıldı).
     pub notify_ready: AtomicBool,
+    /// Kilitliyken gelen `mailto:` bağlantısı; kilit açılınca yazma penceresi açılır.
+    pub pending_mailto: Mutex<Option<String>>,
 }
 
 pub struct DesktopPlatform;
