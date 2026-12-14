@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "quick",
-  "description": "Hızlı okuma: tek postayı okuma, işaretleme, taşıma, hızlı yanıt, ek açma, göndereni engelleme ve güvenli sayma.",
+  "description": "Hızlı okuma: tek postayı okuma, işaretleme, taşıma, Çöp ya da İstenmeyen'deki postayı onayla kalıcı silme, hızlı yanıt, ek açma, göndereni engelleme ve güvenli sayma.",
   "windows": [
     "quick-*"
   ],
@@ -17,10 +17,12 @@
     "allow-settings-get",
     "allow-quick-replies-set",
     "allow-accounts-list",
+    "allow-mailboxes-list",
     "allow-message-get",
     "allow-remote-images",
     "allow-messages-flag",
     "allow-messages-move",
+    "allow-messages-delete",
     "allow-messages-snooze",
     "allow-send",
     "allow-send-cancel",

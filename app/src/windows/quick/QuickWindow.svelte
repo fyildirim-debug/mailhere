@@ -3,6 +3,7 @@
   import { appWindow, call, EVENTS, on, toAppError, type Account, type MessageDetail } from '../../lib/api';
   import { t, when } from '../../lib/i18n/index.svelte';
   import Avatar from '../../lib/ui/Avatar.svelte';
+  import ConfirmHost from '../../lib/ui/ConfirmHost.svelte';
   import FileBadge from '../../lib/ui/FileBadge.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
   import LockScreen from '../../lib/ui/LockScreen.svelte';
@@ -18,6 +19,7 @@
   import { quickReplyTargets, quoteFor, signatureFor } from '../../lib/stores/mail.svelte';
   import { darkMailWanted, quickReplies, settings } from '../../lib/stores/settings.svelte';
   import { initLock, isLocked, lock } from '../../lib/stores/lock.svelte';
+  import { askPurge } from '../main/purge';
 
   interface Props {
     id: number;
@@ -32,7 +34,10 @@
   let reply = $state('');
   let sending = $state(false);
   let sent = $state<{ outboxId: string; text: string } | null>(null);
-  let done = $state<{ text: string; undo: () => Promise<void> } | null>(null);
+  /** Biten eylem; `undo` yoksa (kalıcı silme) "Geri al" sunulmaz. */
+  let done = $state<{ text: string; undo?: () => Promise<void> } | null>(null);
+  /** Posta Çöp ya da İstenmeyen kutusunda: "Sil" ana penceredeki gibi onaylı kalıcı silmedir. */
+  let purge = $state(false);
   let snoozeOpen = $state(false);
   let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -73,9 +78,11 @@
 
   async function load() {
     try {
-      const [detail, accounts] = await Promise.all([call('message_get', { id }), call('accounts_list')]);
+      const [detail, accounts, boxes] = await Promise.all([call('message_get', { id }), call('accounts_list'), call('mailboxes_list')]);
       d = detail;
       account = accounts.find((a) => a.id === detail.accountId) ?? null;
+      const role = boxes.find((b) => b.id === detail.mailboxId)?.role;
+      purge = role === 'trash' || role === 'junk';
       document.title = `${displayName(detail.from)} · ${detail.subject}`;
       if (detail.unread) await call('messages_flag', { ids: [id], unread: false, starred: null });
     } catch (e) {
@@ -88,7 +95,7 @@
     closeTimer = setTimeout(() => void appWindow.close(), ms);
   }
 
-  function finish(text: string, undo: () => Promise<void>) {
+  function finish(text: string, undo?: () => Promise<void>) {
     done = { text, undo };
     scheduleClose(4000);
   }
@@ -99,8 +106,20 @@
   }
 
   async function remove() {
-    await call('messages_move', { ids: [id], target: 'trash' });
-    finish(t('toast.deleted'), () => call('messages_move', { ids: [id], target: 'inbox' }).then(() => {}));
+    if (!purge) {
+      await call('messages_move', { ids: [id], target: 'trash' });
+      finish(t('toast.deleted'), () => call('messages_move', { ids: [id], target: 'inbox' }).then(() => {}));
+      return;
+    }
+    // Çöp / İstenmeyen: onaylı kalıcı silme; geri alınamaz.
+    if (!(await askPurge(1))) return;
+    try {
+      await call('messages_delete', { ids: [id] });
+      error = null;
+      finish(t('purge.doneOne'));
+    } catch (e) {
+      error = toAppError(e).message;
+    }
   }
 
   async function snoozeAt(at: number) {
@@ -114,6 +133,8 @@
     const u = done?.undo;
     done = null;
     await u?.();
+    // Geri alınan posta başka kutuya dönmüş olabilir (Çöp'ten arşivlenen gelen kutusuna döner): "Sil" ona göre yenilenir.
+    await load();
   }
 
   async function send() {
@@ -212,7 +233,7 @@
       <div class="done-title">{done.text}</div>
       <div class="meta">{t('quick.closing')}</div>
       <div class="done-acts">
-        <button class="link" onclick={restore}>{t('act.undo')}</button>
+        {#if done.undo}<button class="link" onclick={restore}>{t('act.undo')}</button>{/if}
         <button class="link" onclick={() => appWindow.close()}>{t('act.close')}</button>
       </div>
     </div>
@@ -254,7 +275,7 @@
           <SnoozeMenu style="bottom: 40px; left: 0" onpick={snoozeAt} onclose={() => (snoozeOpen = false)} />
         {/if}
       </div>
-      <button class="act" onclick={remove}><Icon name="trash" size={16} />{t('act.delete')}</button>
+      <button class="act" aria-haspopup={purge ? 'dialog' : undefined} onclick={remove}><Icon name="trash" size={16} />{t(purge ? 'purge.delete' : 'act.delete')}</button>
     </div>
 
     <div class="reply">
@@ -309,6 +330,7 @@
     </div>
   {/if}
 {/if}
+<ConfirmHost />
 </div>
 
 <style>

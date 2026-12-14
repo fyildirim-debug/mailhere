@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { list, toast, row, SUSPECT, token, openJunk, openTrash, state, trashBySubject } from './koruma';
 
 // 0.11 (masaüstü): Çöp ve İstenmeyen'de onaylı "Kalıcı sil" (kısayol, çubuk,
@@ -163,4 +163,70 @@ test('odak kipi: Çöp’te Sil onay ister, onaylanınca sıradakine geçer', as
   await expect(focus.getByRole('status')).toHaveText('2/2');
   await expect(page.getByRole('heading', { level: 2 })).not.toHaveText(first!);
   expect(await state(page, first!)).toBeNull();
+});
+
+/** Postayı hızlı okuma penceresinde açar (sahte arka ucun durumu korunsun diye sayfa yenilenmez). */
+async function openQuick(page: Page, subject: string) {
+  await page.evaluate((s) => {
+    location.hash = `#/quick/${window.__mh.state.messages.find((m) => m.subject === s)!.id}`;
+  }, subject);
+  await expect(page.getByRole('heading', { level: 1, name: subject })).toBeVisible();
+}
+
+test('hızlı okuma: Çöp’teki postada Sil "Kalıcı sil" olur, onay ister; onaylanınca geri alma sunulmaz', async ({ page }) => {
+  await page.goto('/#/main');
+  await expect(list(page).getByText('Cumartesi kahvaltı?')).toBeVisible();
+  await trashBySubject(page, ['Cumartesi kahvaltı?']);
+  await openQuick(page, 'Cumartesi kahvaltı?');
+  const go = page.locator('.actions').getByRole('button', { name: 'Kalıcı sil' });
+  await expect(go).toBeVisible();
+  await expect(page.locator('.actions').getByRole('button', { name: 'Sil', exact: true })).toHaveCount(0);
+
+  // Düğme onay sorar; Vazgeç postaya dokunmaz.
+  await go.click();
+  const dialog = page.getByRole('alertdialog', { name: 'Bu posta kalıcı silinsin mi?' });
+  await expect(dialog).toContainText('Bu işlem geri alınamaz.');
+  await dialog.getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await state(page, 'Cumartesi kahvaltı?')).toMatchObject({ role: 'trash' });
+
+  // Kısayol da onay sorar; Esc yalnız onayı kapatır, posta açık kalır.
+  await page.keyboard.press('Delete');
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1, name: 'Cumartesi kahvaltı?' })).toBeVisible();
+  expect(await state(page, 'Cumartesi kahvaltı?')).toMatchObject({ role: 'trash' });
+
+  // Onay: posta sunucudan da silinir, "Geri al" yoktur.
+  await page.keyboard.press('Delete');
+  await dialog.getByRole('button', { name: 'Kalıcı sil' }).click();
+  await expect(page.getByText('Posta kalıcı silindi')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Geri al' })).toHaveCount(0);
+  await expect(page.locator('.done').getByRole('button', { name: 'Kapat' })).toBeVisible();
+  expect(await state(page, 'Cumartesi kahvaltı?')).toBeNull();
+});
+
+test('hızlı okuma: İstenmeyen’deki posta kalıcı silinir; gelen kutusundaki eskisi gibi Çöp’e taşınır ve geri alınır', async ({ page }) => {
+  await page.goto('/#/main');
+  await expect(list(page).getByText('Cumartesi kahvaltı?')).toBeVisible();
+  expect(await state(page, SUSPECT)).toMatchObject({ role: 'junk' });
+  await openQuick(page, SUSPECT);
+  await page.locator('.actions').getByRole('button', { name: 'Kalıcı sil' }).click();
+  await page.getByRole('alertdialog', { name: 'Bu posta kalıcı silinsin mi?' }).getByRole('button', { name: 'Kalıcı sil' }).click();
+  await expect(page.getByText('Posta kalıcı silindi')).toBeVisible();
+  expect(await state(page, SUSPECT)).toBeNull();
+
+  // Gelen kutusu: onay yok, Çöp'e taşınır, "Geri al" geri getirir.
+  await page.goto('/#/main');
+  await expect(list(page).getByText('Cumartesi kahvaltı?')).toBeVisible();
+  await openQuick(page, 'Cumartesi kahvaltı?');
+  await expect(page.locator('.actions').getByRole('button', { name: 'Kalıcı sil' })).toHaveCount(0);
+  await page.locator('.actions').getByRole('button', { name: 'Sil', exact: true }).click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByText('Çöp kutusuna taşındı')).toBeVisible();
+  expect(await state(page, 'Cumartesi kahvaltı?')).toMatchObject({ role: 'trash' });
+  await page.getByRole('button', { name: 'Geri al' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Cumartesi kahvaltı?' })).toBeVisible();
+  expect(await state(page, 'Cumartesi kahvaltı?')).toMatchObject({ role: 'inbox' });
 });
