@@ -192,20 +192,17 @@
   let closeWarned = false;
 
   /**
-   * Başlık çubuğundaki kapat (X): bekleyen değişiklik taslağa yazıldıktan
-   * SONRA pencere kapanır (`pagehide` anında başlatılan kayıt, pencere yok
-   * olunca yarıda kalabiliyordu). Kayıt olmazsa pencere açık kalır ve nedenini
-   * söyler; ikinci kapatış kaydetmeden kapatır.
+   * Pencere kapanabilir mi: bekleyen değişiklik taslağa yazıldıktan SONRA
+   * `true` döner (`pagehide` anında başlatılan kayıt, pencere yok olunca
+   * yarıda kalabiliyordu). Kayıt olmazsa `false` döner, pencere açık kalır ve
+   * nedenini söyler; ikinci kapatış kaydetmeden kapatır.
    *
-   * İşletim sisteminin kapatma yolu (Alt F4, görev çubuğu) buradan geçmez;
-   * orada yine `pagehide` kaydı denenir.
+   * Her kapatma yolu buradan geçer: başlık çubuğundaki kapat (X), Alt F4 ve
+   * görev çubuğu (`appWindow.onCloseRequested`).
    */
-  async function closeWindow() {
-    if (closing) return;
-    if (discarded || locked || closeWarned || !dirty()) {
-      await appWindow.close();
-      return;
-    }
+  async function mayClose(): Promise<boolean> {
+    if (discarded || queued || locked || closeWarned || !dirty()) return true;
+    if (closing) return false;
     closing = true;
     if (draftTimer) clearTimeout(draftTimer);
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -213,12 +210,15 @@
     const result = await Promise.race([saveDraft().then(() => 'done' as const), slow]);
     clearTimeout(timer);
     closing = false;
-    if (result === 'done' && draftState !== 'error') {
-      await appWindow.close();
-      return;
-    }
+    if (result === 'done' && draftState !== 'error') return true;
     closeWarned = true;
     error = result === 'slow' ? t('compose.closeSlow') : t('compose.closeUnsaved', { message: draftError ?? '' });
+    return false;
+  }
+
+  /** Başlık çubuğundaki kapat (X). */
+  async function closeWindow() {
+    if (await mayClose()) await appWindow.close();
   }
 
   // Ayrı yazma penceresi arayüz kilitlenince örtülür: taslak bellekte kalır,
@@ -242,8 +242,20 @@
       if (!discarded && !queued && dirty()) void saveDraft();
     };
     window.addEventListener('pagehide', flush);
+    // İşletim sisteminin kapatma isteği (Alt F4, görev çubuğu) de taslak
+    // kaydını bekler; gömülü yazmada (mobil) pencere yoktur.
+    let offClose: (() => void) | undefined;
+    let unmounted = false;
+    if (!embedded) {
+      void appWindow.onCloseRequested(mayClose).then((un) => {
+        if (unmounted) un();
+        else offClose = un;
+      });
+    }
     return () => {
       off();
+      unmounted = true;
+      offClose?.();
       window.removeEventListener('pagehide', flush);
       if (draftTimer) clearTimeout(draftTimer);
       // Gömülü ekran geri tuşuyla kapandı: pencere kapanışıyla aynı, değişiklik taslağa.

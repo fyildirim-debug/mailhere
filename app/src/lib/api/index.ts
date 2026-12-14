@@ -97,6 +97,25 @@ export const appWindow = {
   async setAlwaysOnTop(on: boolean) {
     await (await currentWindow())?.setAlwaysOnTop(on);
   },
+  /**
+   * Pencerenin kapatma isteğini (başlık çubuğu, Alt F4, görev çubuğu) karşılar:
+   * `mayClose` `true` dönerse pencere kapanır, `false` dönerse açık kalır.
+   * Dinlemeyi bırakan işlevi döner. Tarayıcıda (testler) istek
+   * `mh-close-requested` olayıyla taklit edilir.
+   */
+  async onCloseRequested(mayClose: () => Promise<boolean>): Promise<() => void> {
+    const w = await currentWindow();
+    if (w) {
+      // Dinleyici varken Tauri pencereyi kendisi kapatmaz: engellenmezse
+      // `destroy` çağırır (yetenek: `core:window:allow-destroy`).
+      return w.onCloseRequested(async (event) => {
+        if (!(await mayClose())) event.preventDefault();
+      });
+    }
+    const handler = () => void mayClose().then((ok) => ok && window.close());
+    window.addEventListener('mh-close-requested', handler);
+    return () => window.removeEventListener('mh-close-requested', handler);
+  },
 };
 
 /**

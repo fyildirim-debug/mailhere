@@ -72,3 +72,28 @@ test('kapat: kayıt olmazsa pencere açık kalır ve nedenini söyler; ikinci ka
   await close.click();
   await expect.poll(() => page.evaluate(() => window.__log)).toEqual(['close']);
 });
+
+// İşletim sisteminin kapatma yolu (Alt F4, görev çubuğu): pencere yöneticisi
+// kapatma isteği gönderir. Tarayıcıda bu istek `mh-close-requested` olayıyla
+// taklit edilir (bkz. `appWindow.onCloseRequested`).
+const osClose = (page: Page) => page.evaluate(() => void window.dispatchEvent(new Event('mh-close-requested')));
+
+test('işletim sistemi kapatırsa da son değişiklik önce taslağa yazılır', async ({ page }) => {
+  await open(page);
+  await spy(page, { delay: 400 });
+  await page.locator('#compose-subject').fill('Alt F4 denemesi');
+  await osClose(page);
+  await expect.poll(() => page.evaluate(() => window.__log)).toEqual(['saved', 'close']);
+  expect(await drafts(page, 'Alt F4 denemesi')).toBe(1);
+});
+
+test('işletim sistemi kapatırken kayıt olmazsa pencere açık kalır; ikinci istek kapatır', async ({ page }) => {
+  await open(page);
+  await spy(page, { delay: 50, fail: true });
+  await page.locator('#compose-subject').fill('Kaydedilemeyen');
+  await osClose(page);
+  await expect(page.getByRole('alert')).toContainText('Son değişiklikler taslağa yazılamadı');
+  expect(await page.evaluate(() => window.__log)).toEqual([]);
+  await osClose(page);
+  await expect.poll(() => page.evaluate(() => window.__log)).toEqual(['close']);
+});
