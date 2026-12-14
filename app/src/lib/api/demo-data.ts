@@ -24,14 +24,14 @@ const A_SERVER = 'demo-sunucu';
 const ME_WORK: Address = { name: 'Furkan', email: 'furkan@ornek.com.tr' };
 const ME_HOME: Address = { name: 'Furkan', email: 'furkan@eposta.com' };
 
-function at(base: Date, dayOffset: number, hh: number, mm: number): number {
+export function at(base: Date, dayOffset: number, hh: number, mm: number): number {
   const d = new Date(base);
   d.setDate(d.getDate() + dayOffset);
   d.setHours(hh, mm, 0, 0);
   return d.getTime();
 }
 
-function mb(accountId: string, path: string, name: string, role: MailboxRole, parent: string | null = null, hidden = false): Mailbox {
+export function mb(accountId: string, path: string, name: string, role: MailboxRole, parent: string | null = null, hidden = false): Mailbox {
   return { id: `${accountId}:${path}`, accountId, path, name, role, unread: 0, total: 0, parentId: parent && `${accountId}:${parent}`, hidden };
 }
 
@@ -54,7 +54,7 @@ const ROLES: [string, string, MailboxRole][] = [
   ['Junk', 'İstenmeyen', 'junk'],
 ];
 
-interface Seed {
+export interface Seed {
   key: string;
   account: string;
   role: MailboxRole;
@@ -358,13 +358,24 @@ export function createDemoData(now = new Date()): DemoData {
     },
   ];
 
+  return buildDemo(accounts, mailboxes, seeds, ROLES, TAGS);
+}
+
+/** Tohumlardan örnek veri: kimlikler sırayla verilir, kutu rolden ya da klasör yolundan bulunur. */
+export function buildDemo(
+  accounts: Account[],
+  mailboxes: Mailbox[],
+  seeds: Seed[],
+  roles: [string, string, MailboxRole][],
+  tags: Tag[],
+): DemoData {
   const messages: MessageDetail[] = seeds.map((s, i) => {
     const id = i + 1;
     const html = s.html ?? null;
     return {
       id,
       accountId: s.account,
-      mailboxId: `${s.account}:${s.box ?? ROLES.find((r) => r[2] === s.role)![0]}`,
+      mailboxId: `${s.account}:${s.box ?? roles.find((r) => r[2] === s.role)![0]}`,
       threadId: s.thread ?? s.key,
       from: s.from,
       to: s.to,
@@ -401,5 +412,5 @@ export function createDemoData(now = new Date()): DemoData {
     };
   });
 
-  return { accounts, mailboxes, messages, tags: TAGS.map((t) => ({ ...t })) };
+  return { accounts, mailboxes, messages, tags: tags.map((t) => ({ ...t })) };
 }

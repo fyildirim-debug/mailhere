@@ -1,7 +1,7 @@
 // Tarayıcıda ve testlerde Tauri yerine çalışan sahte arka uç.
 // Davranışı Rust tarafıyla aynı sözleşmeyi izler (types.ts › Commands).
 
-import { createDemoData } from './demo-data';
+import { createDemoData, type DemoData } from './demo-data';
 import {
   defaultSettings,
   type AuthKind,
@@ -68,6 +68,8 @@ export interface MockOptions {
   now?: Date;
   /** Ayarları localStorage'da tut. */
   persist?: boolean;
+  /** Varsayılan (Türkçe) örnek veri yerine bu veriyle açıl (ör. İngilizce ekran görüntüleri). */
+  data?: DemoData;
 }
 
 export interface MockBackend {
@@ -452,7 +454,7 @@ function loadSettings(persist: boolean): Settings {
 
 export function createMockBackend(opts: MockOptions = {}): MockBackend {
   const now = () => (opts.now ? opts.now.getTime() : Date.now());
-  const data = createDemoData(opts.now ?? new Date());
+  const data = opts.data ?? createDemoData(opts.now ?? new Date());
   const empty = !!opts.empty || consumeWiped(!!opts.persist);
   // `?varsayilan=evet`: Mailhere zaten varsayılan; `?varsayilan=ayar`: Windows
   // gibi, varsayılanı yalnız kullanıcı sistem ayarlarından seçebilir.
@@ -463,7 +465,8 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
     mailboxes: empty ? [] : data.mailboxes,
     messages: empty ? [] : data.messages,
     settings: loadSettings(!!opts.persist),
-    rules: empty
+    // Örnek kurallar Türkçe verinin kutularına bağlıdır; başka veriyle gelmez.
+    rules: empty || opts.data
       ? []
       : ([
           {

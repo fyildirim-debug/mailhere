@@ -109,6 +109,24 @@ sürümü ikinci kez kabul etmez: her gönderimde sürüm artmalıdır.
 5. Fiyat ve kullanılabilirlik: ücretsiz, pazarlar.
 6. Gönder. Onaydan sonra sonraki sürümler aynı yoldan yeni paketle gider.
 
+## Ekran görüntüleri
+
+Mağaza girişinin görüntüleri depoda durur: `docs/magaza/en/` ve
+`docs/magaza/tr/` (her biri beş PNG, 2732×1536; Mağaza 1366×768 ve üstünü
+kabul eder). Gerçek posta içermez: arayüz sahte arka uçla, örnek veriyle
+açılır. İngilizce girişte örnek veri de İngilizcedir
+(`app/src/lib/api/demo-data.en.ts`, adres çubuğunda `?ornek=en`).
+
+```bash
+node scripts/magaza-ekran.mjs              # İngilizce → docs/magaza/en
+node scripts/magaza-ekran.mjs --dil tr     # Türkçe → docs/magaza/tr
+```
+
+Betik arayüzü kendi açar ve kapatır (`--kapi` ile kapı, `--cikti` ile klasör
+değişir). Sırasıyla: gelen kutusu ve okuma bölmesi, arama, şüpheli posta
+uyarısı, koyu tema, yazma penceresi. Arayüz değişince yeniden üretilir ve
+Partner Center'a elle yüklenir.
+
 ## Elle bakılacaklar (gerçek Windows'ta)
 
 Actions testi kurulumu, açılışı, Mağaza kipini ve başlangıç görevinin

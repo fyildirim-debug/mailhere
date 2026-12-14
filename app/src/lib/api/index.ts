@@ -27,7 +27,9 @@ async function tauriBackend(): Promise<Backend> {
 async function mockBackend(): Promise<Backend> {
   const { createMockBackend } = await import('./mock');
   const params = new URLSearchParams(window.location.search);
-  const mock = createMockBackend({ empty: params.has('bos'), persist: true });
+  // `?ornek=en`: İngilizce örnek veri (Mağaza ekran görüntüleri; scripts/magaza-ekran.mjs).
+  const data = params.get('ornek') === 'en' ? (await import('./demo-data.en')).createDemoDataEn() : undefined;
+  const mock = createMockBackend({ empty: params.has('bos'), persist: true, data });
   // Testler ve geliştirme için sahte arka uca erişim.
   (window as unknown as { __mh?: MockBackend }).__mh = mock;
   return mock;
