@@ -43,6 +43,7 @@ Son denetim: 2026-10-13 (beş alanda kod denetimi; bulgular doğrulanıp düzelt
 - Her pencere yalnız kullandığı komutları çağırabilir (`src-tauri/capabilities/*.json`, `build.rs`). Bildirim kartı ve hızlı okuma ayar, hesap ve sertifika komutlarına erişemez; kart yalnız bildirim düğmelerinin işini (okundu, taşıma, yanıt ve geri alma) yapabilir ve yanıt alanının "Kime" satırı için yanıtlanan postayı okuyabilir. Hızlı okuma ayarlardan yalnız hızlı yanıtları yazabilir (`quick_replies_set`; temizlenir, en çok 8 × 120 karakter).
 - Postaya yalnız kullanıcının işletim sisteminin dosya penceresinde seçtiği dosyalar eklenebilir. Arayüz kendi yol yazamaz.
 - Pencereler uygulama dışı adrese yönlendirilemez. Dış bağlantılar yalnız `http`, `https` ve `mailto` ile, varsayılan tarayıcıda açılır.
+- İşletim sisteminden gelen e-posta bağlantısı (`mailhere mailto:…` argümanı, Android'de `mailto:` niyeti) güvenilmez girdidir: yalnız alıcılar (kime, bilgi, gizli; doğrulanır, alan başına en çok 20), konu (tek satıra indirilir, 255 karakter) ve düz metin gövde (8000 karakter, denetim karakterleri atılır) alınır. Ek, gönderen ya da keyfi başlık belirleyemez; hiçbir şey kendiliğinden gönderilmez, yalnız yazma ekranı dolu açılır. Kilitliyken bağlantı bekletilir, kilit açılınca açılır. Adres ve içerik günlüğe yazılmaz (`crates/mh-app/src/mailto.rs`, `src-tauri/src/default_mail.rs`).
 - Deneme anahtarları (`MAILHERE_DEMO`, `MAILHERE_SECRETS=memory`) ve OAuth kimliğini çalışırken değiştirme yalnız geliştirme derlemesinde çalışır.
 
 **Kurallar ve arama**

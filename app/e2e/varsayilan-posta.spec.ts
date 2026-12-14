@@ -21,7 +21,10 @@ test('Linux: Varsayılan yap doğrudan ayarlar ve durum güncellenir', async ({ 
   await expect(page.getByRole('heading', { level: 3, name: 'E-posta bağlantıları' })).toBeVisible();
   await expect(page.getByText('Varsayılan posta uygulaması', { exact: false })).toBeVisible();
   await expect(page.getByText('e-posta bağlantısına tıklayınca', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Varsayılan yap' }).click();
+  const make = page.getByRole('button', { name: 'Varsayılan yap' });
+  // Düğme satırı doldurmaz; içeriği kadar yer tutar.
+  expect((await make.boundingBox())!.width).toBeLessThan(220);
+  await make.click();
   await expect(page.getByText('Mailhere varsayılan', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Varsayılan yap' })).toHaveCount(0);
   expect(await page.evaluate(() => window.__mh.state.defaultMail.isDefault)).toBe(true);

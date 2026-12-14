@@ -25,6 +25,7 @@ MSIX'tir. Tauri MSIX üretmez (yalnız EXE ve MSI); paket bu depoda,
 |---|---|---|---|
 | Güncelleme | Uygulama içi imzalı güncelleyici | Store kurar; denetim, kurulum ve arka plan denetimi kapalı; Ayarlar › Güncellemeler bunu söyler | `src-tauri/src/updater.rs`, `update_source` |
 | Açılışta başlama | `HKCU\...\Run` değeri, `--tepside` argümanı | Paketin başlangıç görevi (`MailhereBaslangic`); gizli başlatma etkinleştirme türünden anlaşılır | `src-tauri/src/autostart.rs` (`store_task`) |
+| E-posta bağlantıları (`mailto:`) | Uygulama açılışta `HKCU` altına işleyici sınıfı ve `RegisteredApplications` kaydı yazar; kaldırıcı siler | Paket `mailto` protokolünü bildirir (`uap3:Protocol`); kayıt defterine yazılmaz. İki kurulumda da varsayılanı kullanıcı Windows ayarlarından seçer | `src-tauri/src/default_mail.rs`, `msix/AppxManifest.xml` |
 | WebView2 | Kurucu indirir | Kurucu indiremez; yoksa açılışta söylenir (Windows 11'de ve güncel Windows 10'da hazır gelir) | `src-tauri/src/msix.rs` |
 
 Paketli olup olmadığı `GetCurrentPackageFullName` ile anlaşılır
@@ -119,6 +120,10 @@ açıldığını doğrular. Şunlar ancak gerçek oturumda görülür:
   uygulamadaki anahtar kapalı görünüyor ve açmayı deneyince yönlendirme çıkıyor.
 - Google / Microsoft ile giriş (tarayıcıdan yerel adrese dönüş).
 - Ek açma ve kaydetme.
+- Ayarlar › Genel › "Windows ayarlarını aç" Varsayılan uygulamalar sayfasını
+  açıyor; e-posta bağlantıları (MAILTO) için Mailhere seçilince tarayıcıdaki bir
+  e-posta bağlantısı yazma penceresini alıcı ve konuyla açıyor; ayar satırı
+  "Mailhere varsayılan" diyor.
 - Masaüstü kurulumu (NSIS/MSI) aynı bilgisayarda kuruluysa önce kaldır: iki
   kurulum aynı anda açılışta başlamaya çalışır (ikincisi tek örnek kuralıyla
   kapanır) ve verileri ayrıdır.
@@ -128,5 +133,6 @@ açıldığını doğrular. Şunlar ancak gerçek oturumda görülür:
 - Yalnız x64 paketi üretilir (ARM64 Windows x64 öykünmesiyle çalıştırır).
 - Masaüstü kurulumundaki veriler Store sürümüne kendiliğinden taşınmaz;
   hesaplar yeniden eklenir ya da Cihazlar ve aktarım (QR) kullanılır.
-- `mailto:` bağlantıları için Mailhere varsayılan posta uygulaması olarak
-  kaydedilmez (bildirimde protokol yok).
+- Varsayılan posta uygulamasını uygulama değiştiremez (Windows korur); kullanıcı
+  Ayarlar › Uygulamalar › Varsayılan uygulamalar'dan seçer. MSI kurulumu
+  kaldırılınca `HKCU` altındaki işleyici kaydı kalır (NSIS kaldırıcısı siler).

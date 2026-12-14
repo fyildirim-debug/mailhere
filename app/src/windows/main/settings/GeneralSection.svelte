@@ -187,7 +187,7 @@
     {#if mail.isDefault}
       <span class="ok"><Icon name="check" size={16} />{t('set.defaultMail.on')}</span>
     {:else}
-      <button class="btn-soft" aria-busy={mailBusy} onclick={makeDefault}>
+      <button class="btn-soft mail-act" aria-busy={mailBusy} onclick={makeDefault}>
         {t(mail.viaSettings ? 'set.defaultMail.openSettings' : 'set.defaultMail.set')}
       </button>
     {/if}
@@ -205,11 +205,16 @@
     margin-top: 20px;
   }
 
+  /* Izgara hücresini doldurmaz; içeriği kadar yer tutar. */
+  .ok,
+  .mail-act {
+    justify-self: start;
+  }
+
   .ok {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    flex: none;
     color: var(--ok-text);
   }
 </style>
