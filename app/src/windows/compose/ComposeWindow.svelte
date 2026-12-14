@@ -27,16 +27,16 @@
   import FollowUpMenu from '../../lib/mail/FollowUpMenu.svelte';
   import { menuKeys } from '../../lib/mail/menukeys';
   import PickTime from '../../lib/mail/PickTime.svelte';
-  import { sendIssues, splitRecipients, type SendIssues } from '../../lib/mail/precheck';
+  import { pendingRecipients, sendIssues, type SendIssues } from '../../lib/mail/precheck';
   import { settings } from '../../lib/stores/settings.svelte';
   import { initLock, isLocked, lock } from '../../lib/stores/lock.svelte';
   import { isMobileShell } from '../../lib/shell';
   import { baseSubject, displayName, fileSize, snoozeOptions } from '../../lib/util/format';
-  import { parseAddress } from '../../lib/util/recipients';
   import { fillVariables } from '../../lib/util/variables';
   import SendConfirm from './SendConfirm.svelte';
 
   type Field = 'to' | 'cc' | 'bcc';
+  const FIELDS: readonly Field[] = ['to', 'cc', 'bcc'];
 
   interface Props {
     mode: ComposeMode;
@@ -223,18 +223,33 @@
    * görev çubuğu (`appWindow.onCloseRequested`).
    */
   async function mayClose(): Promise<boolean> {
-    if (discarded || queued || locked || closeWarned || !dirty()) return true;
+    if (discarded || queued || locked || closeWarned) return true;
     if (closing) return false;
-    closing = true;
-    if (draftTimer) clearTimeout(draftTimer);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const slow = new Promise<'slow'>((resolve) => (timer = setTimeout(() => resolve('slow'), CLOSE_SAVE_WAIT)));
-    const result = await Promise.race([saveDraft().then(() => 'done' as const), slow]);
-    clearTimeout(timer);
-    closing = false;
-    if (result === 'done' && draftState !== 'error') return true;
+    // Alıcı alanlarında yazılı kalan metin (Enter'a basılmadı, odak alanda):
+    // geçerli adresler alıcı olur ve taslağa girer; adres olmayan parça alanda kalır.
+    for (const field of FIELDS) commit(field);
+    const bad = leftover();
+    if (dirty()) {
+      closing = true;
+      if (draftTimer) clearTimeout(draftTimer);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const slow = new Promise<'slow'>((resolve) => (timer = setTimeout(() => resolve('slow'), CLOSE_SAVE_WAIT)));
+      const result = await Promise.race([saveDraft().then(() => 'done' as const), slow]);
+      clearTimeout(timer);
+      closing = false;
+      if (result !== 'done' || draftState === 'error') {
+        closeWarned = true;
+        error = result === 'slow' ? t('compose.closeSlow') : t('compose.closeUnsaved', { message: draftError ?? '' });
+        return false;
+      }
+    }
+    if (!bad) return true;
+    // Adres olmayan parça taslağa yazılamaz: gönderimdeki gibi hangisi olduğu söylenir,
+    // pencere açık kalır; düzeltilmeden yeniden kapatılırsa kaybolacağı bilinerek kapanır.
     closeWarned = true;
-    error = result === 'slow' ? t('compose.closeSlow') : t('compose.closeUnsaved', { message: draftError ?? '' });
+    badField = bad.field;
+    error = t('compose.closeBadRecipient', { field: t(FIELD_LABELS[bad.field]), part: bad.part });
+    document.getElementById(`compose-${bad.field}`)?.focus();
     return false;
   }
 
@@ -281,10 +296,16 @@
       window.removeEventListener('pagehide', flush);
       if (draftTimer) clearTimeout(draftTimer);
       // Gömülü ekran geri tuşuyla kapandı: pencere kapanışıyla aynı, değişiklik taslağa.
-      if (embedded && !discarded && !queued && dirty()) {
-        void saveDraft().then(() => {
-          if (draftState === 'saved') showToast({ text: t('mob.compose.draftSaved') });
-        });
+      if (embedded && !discarded && !queued) {
+        // Alıcı alanında kalan adres olmayan parça taslağa yazılamaz; ekran kapandığı
+        // için alanda da duramaz: sessizce kaybolmasın diye toast söyler.
+        const bad = leftover();
+        const lost = bad ? { field: t(FIELD_LABELS[bad.field]), part: bad.part } : null;
+        if (dirty()) {
+          void saveDraft().then(() => {
+            if (draftState === 'saved') showToast({ text: lost ? t('mob.compose.draftSavedBad', lost) : t('mob.compose.draftSaved') });
+          });
+        } else if (lost) showToast({ text: t('mob.compose.badDropped', lost) });
       }
     };
   });
@@ -390,9 +411,9 @@
     if (!from) return null;
     return {
       accountId: from.id,
-      to: [...to],
-      cc: [...cc],
-      bcc: [...bcc],
+      to: recipients('to'),
+      cc: recipients('cc'),
+      bcc: recipients('bcc'),
       subject,
       bodyText: body,
       inReplyTo: original?.id ?? null,
@@ -404,8 +425,31 @@
     };
   }
 
+  function listOf(field: Field): Address[] {
+    return field === 'to' ? to : field === 'cc' ? cc : bcc;
+  }
+
+  /**
+   * Alanın alıcıları: çipler ve alana yazılıp henüz çipe dönmemiş geçerli adresler.
+   * Taslak kaydı ve değişiklik karşılaştırması bunu kullanır; yoksa Enter'a
+   * basılmadan yazılan adres taslağa girmez, pencere kapanınca kaybolurdu.
+   * Alan yazılırken çipe çevrilmez (kullanıcı adresi hâlâ yazıyor olabilir).
+   */
+  function recipients(field: Field): Address[] {
+    return [...listOf(field), ...pendingRecipients(drafts[field], listOf(field)).add];
+  }
+
+  /** Alıcı alanlarında yazılı duran, adres olmayan ilk parça (taslağa yazılamaz). */
+  function leftover(): { field: Field; part: string } | null {
+    for (const field of FIELDS) {
+      const { bad } = pendingRecipients(drafts[field], listOf(field));
+      if (bad.length) return { field, part: bad[0] };
+    }
+    return null;
+  }
+
   function snapshot(): string {
-    return JSON.stringify([fromId, to, cc, bcc, subject, body, attachments, forwardFrom]);
+    return JSON.stringify([fromId, recipients('to'), recipients('cc'), recipients('bcc'), subject, body, attachments, forwardFrom]);
   }
 
   function dirty(): boolean {
@@ -419,7 +463,10 @@
     // Yeni değişiklik: kapatırken yeniden kayıt denenir.
     closeWarned = false;
     if (draftTimer) clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => void saveDraft(), 1500);
+    // Bu arada başka yoldan kaydedildiyse (kapatış, Ctrl S) ikinci kez yazılmaz.
+    draftTimer = setTimeout(() => {
+      if (dirty()) void saveDraft();
+    }, 1500);
   });
 
   async function saveDraft(): Promise<void> {
@@ -480,14 +527,10 @@
 
   /** Alana yazılanı çiplere çevirir; adres olmayan parçalar alanda kalır ve döner. */
   function commit(field: Field): string[] {
-    const bad: string[] = [];
-    const list = field === 'to' ? to : field === 'cc' ? cc : bcc;
-    for (const p of splitRecipients(drafts[field])) {
-      const a = parseAddress(p);
-      if (a && !list.some((x) => same(x, a))) {
-        list.push(a);
-        recipientAdded();
-      } else if (!a) bad.push(p);
+    const { add, bad } = pendingRecipients(drafts[field], listOf(field));
+    if (add.length) {
+      listOf(field).push(...add);
+      recipientAdded();
     }
     drafts[field] = bad.join(', ');
     return bad;
@@ -538,6 +581,8 @@
     if (badField === field) {
       badField = null;
       error = null;
+      // Kapatırken verilen "geçerli adres değil" uyarısı da kalkar: kapatış yeniden denetler.
+      closeWarned = false;
     }
     if (suggestTimer) clearTimeout(suggestTimer);
     const q = drafts[field].trim();
@@ -654,7 +699,7 @@
     if (locked || confirm) return;
     error = null;
     badField = null;
-    for (const field of ['to', 'cc', 'bcc'] as const) {
+    for (const field of FIELDS) {
       const bad = commit(field);
       if (!bad.length) continue;
       badField = field;

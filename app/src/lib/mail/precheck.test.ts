@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { attachmentWord, invalidRecipients, ownText, sendIssues, splitRecipients } from './precheck';
+import { attachmentWord, invalidRecipients, ownText, pendingRecipients, sendIssues, splitRecipients } from './precheck';
 
 describe('alıcı parçaları', () => {
   it('virgül, noktalı virgül ve satırla ayrılır', () => {
@@ -16,6 +16,18 @@ describe('alıcı parçaları', () => {
     expect(invalidRecipients('ayse@ornek.com, kerem, Kerem Aydın <kerem@ornek.com>; ali@ornek')).toEqual(['kerem', 'ali@ornek']);
     expect(invalidRecipients('ayse@ornek.com')).toEqual([]);
     expect(invalidRecipients('')).toEqual([]);
+  });
+
+  it('alanda yazılı duran metin: geçerli adresler alıcıdır, adres olmayan parça ayrı döner', () => {
+    const ayse = { name: null, email: 'ayse@ornek.com' };
+    expect(pendingRecipients('kerem@ornek.com', [ayse])).toEqual({ add: [{ name: null, email: 'kerem@ornek.com' }], bad: [] });
+    expect(pendingRecipients('Kerem Aydın <kerem@ornek.com>; ali@ornek, bozuk', [])).toEqual({
+      add: [{ name: 'Kerem Aydın', email: 'kerem@ornek.com' }],
+      bad: ['ali@ornek', 'bozuk'],
+    });
+    // Listede olan ya da iki kez yazılan adres yinelenmez (büyük-küçük harf ayrımı yok); geçersiz de sayılmaz.
+    expect(pendingRecipients('AYSE@ornek.com, kerem@ornek.com, Kerem@Ornek.com', [ayse])).toEqual({ add: [{ name: null, email: 'kerem@ornek.com' }], bad: [] });
+    expect(pendingRecipients('  ', [ayse])).toEqual({ add: [], bad: [] });
   });
 });
 

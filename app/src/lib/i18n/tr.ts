@@ -1391,6 +1391,10 @@ export const tr = {
   'set.defaultMail.set': 'Varsayılan yap',
   'set.defaultMail.openSettings': 'Windows ayarlarını aç',
   'set.defaultMail.done': 'Mailhere artık varsayılan posta uygulaması.',
+  // Yazma: alıcı alanında yazılı kalan, adres olmayan parça taslağa yazılamaz.
+  'compose.closeBadRecipient': '{field} alanındaki "{part}" geçerli bir adres değil; taslağa alıcı olarak yazılamadı ve pencere açık bırakıldı. Düzelt ya da sil. Yeniden kapatırsan bu yazı kaybolur.',
+  'mob.compose.draftSavedBad': 'Taslaklara kaydedildi. {field} alanındaki "{part}" geçerli bir adres olmadığı için alıcılara eklenmedi.',
+  'mob.compose.badDropped': '{field} alanındaki "{part}" geçerli bir adres olmadığı için alıcılara eklenmedi.',
 } as const;
 
 export type MessageKey = keyof typeof tr;

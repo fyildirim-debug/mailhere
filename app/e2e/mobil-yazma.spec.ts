@@ -104,6 +104,38 @@ test('sonra gönder alt sayfada; zamanlanınca durum satırı gösterir', async 
   await expect(page.getByRole('button', { name: 'Vazgeç' })).toBeVisible();
 });
 
+test('kapatınca alıcı alanında yazılı duran adres taslağa alıcı olarak yazılır; adres olmayan yazı toast ile söylenir', async ({ page }) => {
+  const draftTo = (email: string) =>
+    page.evaluate((e) => {
+      const mh = window.__mh;
+      const boxes = mh.state.mailboxes.filter((b) => b.role === 'drafts').map((b) => b.id);
+      return mh.state.messages.filter((m) => boxes.includes(m.mailboxId) && m.to.some((a) => a.email === e)).map((m) => m.to.map((a) => a.email));
+    }, email);
+  // Kapat düğmesi: adres yazıldı, Enter'a basılmadı.
+  await page.getByRole('button', { name: 'Yeni posta' }).click();
+  await page.locator('#compose-to').fill('yeni.kisi@ornek.com.tr');
+  await page.getByRole('button', { name: 'Yazmayı kapat' }).click();
+  await expect(toast(page, 'Taslaklara kaydedildi')).toBeVisible();
+  await expect(heading(page, 'Gelen Kutusu')).toBeVisible();
+  await expect.poll(() => draftTo('yeni.kisi@ornek.com.tr')).toEqual([['yeni.kisi@ornek.com.tr']]);
+
+  // Geri tuşu: geçerli adres taslağa girer; adres olmayan parça yazılamaz, sessizce de kaybolmaz.
+  await page.getByRole('button', { name: 'Yeni posta' }).click();
+  await page.locator('#compose-to').fill('ikinci@ornek.com.tr, ahmet@firma');
+  await page.goBack();
+  await expect(toast(page, 'Taslaklara kaydedildi. Kime alanındaki "ahmet@firma" geçerli bir adres olmadığı için alıcılara eklenmedi.')).toBeVisible();
+  await expect.poll(() => draftTo('ikinci@ornek.com.tr')).toEqual([['ikinci@ornek.com.tr']]);
+
+  // Yalnız adres olmayan yazı: taslak oluşmaz, yazının eklenmediği söylenir.
+  const before = await page.evaluate(() => window.__mh.state.messages.length);
+  await page.getByRole('button', { name: 'Yeni posta' }).click();
+  await page.locator('#compose-to').fill('ahmet@firma');
+  await page.goBack();
+  await expect(toast(page, 'Kime alanındaki "ahmet@firma" geçerli bir adres olmadığı için alıcılara eklenmedi.')).toBeVisible();
+  await expect(toast(page, 'Taslaklara kaydedildi')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__mh.state.messages.length)).toBe(before);
+});
+
 test('geri tuşu: değişiklik taslağa yazılır; taslak listeden açılıp düzenlenir', async ({ page }) => {
   await page.getByRole('button', { name: 'Yeni posta' }).click();
   await page.locator('#compose-subject').fill('Taslak deneme');

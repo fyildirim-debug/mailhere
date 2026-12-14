@@ -1375,4 +1375,8 @@ export const en: Record<MessageKey, string> = {
   'set.defaultMail.set': 'Make default',
   'set.defaultMail.openSettings': 'Open Windows settings',
   'set.defaultMail.done': 'Mailhere is now the default mail app.',
+  // Compose: text left in a recipient field that is not an address cannot go into the draft.
+  'compose.closeBadRecipient': '"{part}" in the {field} field is not a valid address, so it could not be saved to the draft as a recipient and the window stayed open. Fix or remove it. Closing again will discard this text.',
+  'mob.compose.draftSavedBad': 'Saved to drafts. "{part}" in the {field} field is not a valid address, so it was not added to the recipients.',
+  'mob.compose.badDropped': '"{part}" in the {field} field is not a valid address, so it was not added to the recipients.',
 };

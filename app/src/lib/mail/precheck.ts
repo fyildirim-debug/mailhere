@@ -1,6 +1,7 @@
 // Gönderim öncesi denetimler: geçersiz alıcı parçası, unutulmuş ek, boş konu.
 // Saf işlevler; yazma penceresi sonucu kullanıcıya gösterir.
 
+import type { Address } from '../api/types';
 import { parseAddress } from '../util/recipients';
 
 /** Alıcı alanına yazılan metni parçalarına ayırır (virgül, noktalı virgül, satır). */
@@ -9,6 +10,26 @@ export function splitRecipients(text: string): string[] {
     .split(/[,;\n]+/)
     .map((x) => x.trim())
     .filter(Boolean);
+}
+
+/**
+ * Alıcı alanına yazılıp henüz çipe dönmemiş metni çözer: `add` listeye girecek
+ * geçerli adresler (listede olan ya da iki kez yazılan atılır), `bad` adres
+ * olmayan parçalar. Çipe çevirme, taslak kaydı ve gönderim aynı ayrımı kullanır.
+ */
+export function pendingRecipients(text: string, list: Address[]): { add: Address[]; bad: string[] } {
+  const add: Address[] = [];
+  const bad: string[] = [];
+  const taken = new Set(list.map((a) => a.email.toLowerCase()));
+  for (const p of splitRecipients(text)) {
+    const a = parseAddress(p);
+    if (!a) bad.push(p);
+    else if (!taken.has(a.email.toLowerCase())) {
+      taken.add(a.email.toLowerCase());
+      add.push(a);
+    }
+  }
+  return { add, bad };
 }
 
 /** Alıcı alanında adres olarak çözülemeyen parçalar. */
