@@ -173,7 +173,7 @@ pub fn lookalike_domain(domain: &str) -> bool {
         // Çözülemeyen punycode tarayıcıda da okunur bir ad göstermez: şüpheli.
         return domain
             .split('.')
-            .any(|l| l.len() >= 4 && l[..4].eq_ignore_ascii_case("xn--"));
+            .any(|l| l.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("xn--")));
     }
     let labels: Vec<&str> = unicode.split('.').collect();
     let latin_tld = labels.last().is_some_and(|t| t.is_ascii());
@@ -237,6 +237,8 @@ mod tests {
         assert!(lookalike_domain("аррӏе.com"));
         // Çözülemeyen punycode.
         assert!(lookalike_domain("xn--zz.com"));
+        // Çözülemeyen ad içinde çok baytlı harfli etiket: 4. bayt harfin ortası.
+        assert!(lookalike_domain("aşş.xn--zz.com"));
         assert!(!lookalike_domain("ornek.com.tr"));
         assert!(!lookalike_domain("my-xn.com"));
         // Türkçe ve Latin harfli uluslararası alan adları uyarı almaz.

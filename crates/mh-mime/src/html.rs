@@ -654,7 +654,8 @@ pub fn decode_entities(s: &str) -> String {
     while let Some(i) = rest.find('&') {
         out.push_str(&rest[..i]);
         let after = &rest[i..];
-        let Some(semi) = after[..after.len().min(12)].find(';') else {
+        // Pencere bayt sayılır; çok baytlı harfin ortasında kesilmez.
+        let Some(semi) = after[..floor_char(after, 12)].find(';') else {
             out.push('&');
             rest = &after[1..];
             continue;
@@ -1051,6 +1052,40 @@ mod tests {
         assert_eq!(decode_entities("&bilinmeyen;&amp"), "&bilinmeyen;&amp");
         assert_eq!(decode_entities("&#xZZ;&#;"), "&#xZZ;&#;");
         assert_eq!(decode_entities("yok"), "yok");
+    }
+
+    #[test]
+    fn gondermeden_sonraki_cok_baytli_harf_cokertmez() {
+        // `&` sonrası 12 baytlık pencere harfin ortasına denk gelebilir
+        // ("ş" 11. ve 12. baytlarda): kesim karakter sınırına çekilir.
+        assert_eq!(decode_entities("&0123456789şey"), "&0123456789şey");
+        assert_eq!(
+            decode_entities("Alışveriş & keşfet, hoş geldin"),
+            "Alışveriş & keşfet, hoş geldin"
+        );
+        // Pencere içinde kalan gönderme yine çözülür.
+        assert_eq!(decode_entities("&amp;çğıöşüçğıöşü"), "&çğıöşüçğıöşü");
+        assert_eq!(decode_entities("&ığ&amp;ş"), "&ığ&ş");
+    }
+
+    #[test]
+    fn baglanti_metninde_ve_isareti_ve_turkce_harf_cokertmez() {
+        // Gerçek posta (Türkçe mağaza bülteni): bağlantı metni "İade & Değişim".
+        // Temizlenmiş HTML'de `&amp; Değişim` olur; 12 baytlık pencere "ş"nin
+        // ortasına denk gelir.
+        let s = clean(
+            r#"<p><a href="https://magaza.example/iade">İade & Değişim</a></p>
+               <p><a href="https://kotu.example/x">banka.com.tr</a></p>"#,
+            false,
+        );
+        assert!(s.html.contains("İade &amp; Değişim"), "{}", s.html);
+        // Aynı postadaki aldatıcı bağlantı yine işaretlenir.
+        assert_eq!(
+            s.html.matches(r#"data-mh-host="kotu.example""#).count(),
+            1,
+            "{}",
+            s.html
+        );
     }
 
     #[test]
