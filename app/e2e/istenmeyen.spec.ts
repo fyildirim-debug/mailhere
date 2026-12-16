@@ -115,7 +115,8 @@ test('İstenmeyen kutusunda çubuk taşmaz; dar okuma alanında yanıt düğmele
     // 800 px yığın kipidir: açık posta okuma alanında tam genişlikte kalır.
     await page.setViewportSize({ width, height: 800 });
     await expect(bar.getByRole('button', { name: 'Diğer eylemler' })).toBeVisible();
-    expect(await fits(), `${width} px`).toBe(true);
+    // Pencere daralınca yerleşim bir kare sonra oturur; ölçüm oturmayı bekler.
+    await expect.poll(fits, { message: `${width} px` }).toBe(true);
   }
 });
 
