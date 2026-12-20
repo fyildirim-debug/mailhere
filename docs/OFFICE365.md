@@ -1,15 +1,17 @@
 # Office 365 ve kişisel Outlook girişi
 
-## Tek seferlik kayıt
+Mailhere 0.13.1 ve sonraki sürümlerde masaüstü ve Android, [aynı genel istemci kimliğini](../crates/mh-oauth/microsoft-client-id.txt) kullanır. Bu kimlik uygulamayı Microsoft’a tanıtır. Tek başına posta kutusuna erişim sağlamaz. Kullanıcı sistem tarayıcısında oturum açar ve uygulama PKCE ile yetkilendirme kodunu doğrular.
+
+## Başka bir yayıncı için tek seferlik kayıt
 
 Uygulama yayıncısı, uygulama kaydetme yetkisi olan hesabıyla kendi Microsoft Entra dizininde bir kayıt oluşturur. Son kullanıcıların uygulama kaydı açması gerekmez.
 
 1. [Azure Cloud Shell](https://shell.azure.com/) üzerinde Bash seçip [kayıt betiğini](../scripts/office365-kayit.sh) yükle ve `bash office365-kayit.sh` çalıştır. Yerel Azure CLI ve jq ile de `az login --allow-no-subscriptions` sonrasında `bash scripts/office365-kayit.sh` çalışır. Ekrandaki dizin kimliğini kontrol et.
 2. Alternatif olarak [Entra uygulama kayıtlarında](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) Mailhere için tüm kuruluş dizinlerini ve kişisel Microsoft hesaplarını destekleyen bir kayıt aç. Mobil ve masaüstü uygulamaları için dönüş adresi `http://127.0.0.1/` olmalı. Portal HTTP ile IP adresini kabul etmezse Microsoft Graph bildiriminde `publicClient.redirectUris` alanına ekle. Uygulama her seferinde rastgele bir yerel port açar. Web veya SPA platformu seçme.
-3. Office 365 Exchange Online altında devredilmiş izinleri doğrula (`IMAP.AccessAsUser.All`, `SMTP.Send`). Girişte ayrıca `openid email profile offline_access` istenir. Kurumun izin politikasına göre yönetici onayı gerekebilir. İstemci sırrı oluşturma.
-4. **Application (client) ID** değerini hem mailhere hem mailheremobile deposunda Settings → Secrets and variables → Actions altında `MAILHERE_MICROSOFT_CLIENT_ID` adıyla tanımla. Object ID veya Tenant ID kullanma. İki uygulamayı da yeniden derle. Eski kurulumlara otomatik olarak eklenmez.
+3. Entra’da devredilmiş posta izinlerini doğrula (`IMAP.AccessAsUser.All`, `SMTP.Send`). Girişte ayrıca `openid email profile offline_access` istenir. Kurumun izin politikasına göre yönetici onayı gerekebilir. İstemci sırrı oluşturma.
+4. Farklı bir kayıt kullanmak için **Application (client) ID** değerini hem mailhere hem mailheremobile deposunda Settings → Secrets and variables → Actions altında `MAILHERE_MICROSOFT_CLIENT_ID` adıyla tanımla. Object ID veya Tenant ID kullanma. İki uygulamayı da yeniden derle. Eski kurulumlara otomatik olarak eklenmez.
 
-Geliştirme derlemesi için ortam değişkenini ayarlayıp `pnpm tauri dev` çalıştır. Yayın derlemeleri yalnızca derleme anında verilen kimliği kullanır. Tarayıcıda `pnpm dev` sahte arka uç kullanır, canlı giriş yapmaz.
+Derleme değişkeni boş veya tanımsızsa paketle gelen kimlik kullanılır. Geliştirme derlemesinde kimliği değiştirmek için ortam değişkenini ayarlayıp `pnpm tauri dev` çalıştır. Yayın derlemeleri yalnızca derleme anında verilen kimliği kullanır. Tarayıcıda `pnpm dev` sahte arka uç kullanır, canlı giriş yapmaz.
 
 ## Cihazda doğrulama
 

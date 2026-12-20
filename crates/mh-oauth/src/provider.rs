@@ -1,10 +1,9 @@
 //! Sağlayıcı ayarları: uç noktalar, kapsamlar, istemci kimlikleri ve
 //! Gmail / Outlook posta sunucuları.
 //!
-//! İstemci kimlikleri koda yazılmaz. Derleme sırasında
-//! `MAILHERE_GOOGLE_CLIENT_ID`, `MAILHERE_GOOGLE_CLIENT_SECRET` ve
-//! `MAILHERE_MICROSOFT_CLIENT_ID` ortam değişkenlerinden gömülür; çalışma
-//! anında aynı adlı ortam değişkenleri bunları ezer. Boş değer yok sayılır.
+//! Microsoft için ortak genel istemci kimliği paketle gelir. Derleme
+//! değişkenleri önceliklidir. Çalışma anındaki değişkenler yalnızca
+//! geliştirme derlemesinde okunur. Boş değerler yok sayılır.
 
 use std::fmt;
 
@@ -19,6 +18,8 @@ pub const MICROSOFT_AUTHORIZE_URL: &str =
     "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
 pub const MICROSOFT_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 pub const MICROSOFT_SCOPES: &str = "https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access openid email profile";
+
+const MAILHERE_ENTRA_ID: &str = include_str!("../microsoft-client-id.txt");
 
 const GOOGLE_CLIENT_ID: &str = "MAILHERE_GOOGLE_CLIENT_ID";
 const GOOGLE_CLIENT_SECRET: &str = "MAILHERE_GOOGLE_CLIENT_SECRET";
@@ -101,7 +102,7 @@ impl Provider {
         }
     }
 
-    /// Ortamdan (çalışma anı, yoksa derleme anı) ayarlanmış sağlayıcı.
+    /// Derlemeye ve geliştirme ayarlarına göre seçilen sağlayıcı.
     /// İstemci kimliği yoksa `None`.
     pub fn configured(kind: AuthKind) -> Option<Self> {
         match kind {
@@ -119,6 +120,7 @@ impl Provider {
                 MICROSOFT_CLIENT_ID,
                 option_env!("MAILHERE_MICROSOFT_CLIENT_ID"),
             )
+            .or_else(|| pick(None, Some(MAILHERE_ENTRA_ID)))
             .map(Self::microsoft),
             AuthKind::Password => None,
         }
@@ -195,6 +197,29 @@ mod tests {
         assert_eq!(pick(None, Some(" derleme ")).as_deref(), Some("derleme"));
         assert_eq!(pick(Some(""), Some("")), None);
         assert_eq!(pick(None, None), None);
+    }
+
+    #[test]
+    fn microsoft_kimligi_iki_giris_yolunda_da_hazir() {
+        let id = MAILHERE_ENTRA_ID.trim();
+        assert_eq!(
+            id.split('-').map(str::len).collect::<Vec<_>>(),
+            [8, 4, 4, 4, 12]
+        );
+        assert!(id.bytes().all(|b| b == b'-' || b.is_ascii_hexdigit()));
+        assert!(configured_kinds().contains(&AuthKind::Microsoft));
+        let outlook = Provider::configured(AuthKind::Microsoft).unwrap();
+        if setting(
+            MICROSOFT_CLIENT_ID,
+            option_env!("MAILHERE_MICROSOFT_CLIENT_ID"),
+        )
+        .is_none()
+        {
+            assert_eq!(outlook.client_id, id);
+        }
+        let office = Provider::office365(&outlook.client_id);
+        assert_eq!(office.client_id, outlook.client_id);
+        assert!(office.client_secret.is_none() && outlook.client_secret.is_none());
     }
 
     #[test]
