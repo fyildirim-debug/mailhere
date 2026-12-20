@@ -12,6 +12,7 @@
   import { t, type MessageKey } from '../../lib/i18n/index.svelte';
   import CertDialog, { type CertTarget } from '../../lib/mail/CertDialog.svelte';
   import Icon from '../../lib/ui/Icon.svelte';
+  import type { IconName } from '../../lib/ui/icons';
   import Logo from '../../lib/ui/Logo.svelte';
   import { isMobileShell } from '../../lib/shell';
   import { mail, reloadAccounts } from '../../lib/stores/mail.svelte';
@@ -128,6 +129,7 @@
   function manual() {
     if (!valid) {
       error = t('onb.invalidEmail');
+      document.getElementById('onb-email')?.focus();
       return;
     }
     reset();
@@ -398,17 +400,23 @@
       <div class="step">
         <h1>{t('onb.title')}</h1>
         <p class="lead">{t('onb.lead')}</p>
+        {#snippet option(icon: IconName, label: MessageKey, hint: MessageKey | null, action: () => void)}
+          <button class="alt" disabled={finding || !providers} onclick={action}>
+            <span class="provider-icon"><Icon name={icon} size={20} /></span>
+            <span class="provider-label">{t(label)}</span>
+            {#if hint}<span class="provider-hint">{t(hint)}</span>{/if}
+            <Icon name="chevronRight" size={16} />
+          </button>
+        {/snippet}
         <div class="alts">
           {#if receive}
-            <button class="alt across" disabled={finding} onclick={() => ((step = 'transfer'), reset())}><Icon name="qr" />{t('aktar.onboarding')}</button>
+            {@render option('qr', 'aktar.onboarding', null, () => { step = 'transfer'; reset(); })}
           {/if}
-          <button class="alt across work" disabled={finding} onclick={openOffice}>
-            <span class="work-icon"><Icon name="office" size={24} /></span>
-            <span class="work-copy"><strong>{t('onb.office')}</strong><span>{t('onb.work')}</span></span>
-            <Icon name="chevronRight" />
-          </button>
-          <button class="alt" disabled={finding || !providers} onclick={() => chooseProvider('google')}><Icon name="globe" />{t('onb.google')}</button>
-          <button class="alt" disabled={finding || !providers} onclick={() => chooseProvider('microsoft')}><Icon name="grid" />{t('onb.microsoft')}</button>
+          {@render option('globe', 'onb.google', 'onb.googleHint', () => chooseProvider('google'))}
+          {@render option('settings', 'onb.manual', 'onb.manualHint', manual)}
+          {@render option('server', 'onb.jmap', 'onb.jmapHint', openJmap)}
+          {@render option('office', 'onb.office', 'onb.officeHint', openOffice)}
+          {@render option('grid', 'onb.microsoft', 'onb.outlookHint', () => chooseProvider('microsoft'))}
         </div>
         {#if notice}<p class="note top" role="status">{notice}</p>{/if}
         <div class="or"><span></span>{t('onb.or')}<span></span></div>
@@ -426,10 +434,6 @@
         />
         {#if error}<p class="error">{error}</p>{/if}
         <button class="btn-primary wide" disabled={!valid || finding || (personalMicrosoft && !providers)} onclick={find}>{finding ? t('onb.finding') : t('onb.continue')}</button>
-        <div class="advanced">
-          <button class="link" disabled={finding} onclick={manual}><Icon name="settings" size={16} />{t('onb.manual')}</button>
-          <button class="link" disabled={finding} onclick={openJmap}><Icon name="server" size={16} />{t('onb.jmap')}</button>
-        </div>
       </div>
     {:else if step === 'office'}
       <div class="step">
@@ -768,7 +772,7 @@
 
   .alts {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
   }
 
@@ -790,18 +794,31 @@
     background: var(--surface);
   }
 
-  .across { grid-column: 1 / -1; }
-
-  .alt.work {
+  .alts .alt {
     height: auto;
-    min-height: 76px;
-    padding: 12px 16px;
+    min-height: 56px;
+    padding: 8px 12px;
     gap: 12px;
   }
 
-  .alt.work:hover:not(:disabled) {
+  .alts .alt:hover:not(:disabled) {
     border-color: var(--accent);
   }
+
+  .provider-icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-icon);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+
+  .provider-label { flex: 1; }
+  .provider-hint { text-align: right; }
+  .alts .alt > :global(.icon) { color: var(--ink-3); }
 
   .work-icon {
     display: grid;
@@ -814,17 +831,8 @@
     color: var(--accent-text);
   }
 
-  .work-copy {
-    display: grid;
-    gap: 4px;
-    flex: 1;
-  }
-
-  .work-copy strong { font-weight: 600; }
-
-  .work-copy span,
+  .provider-hint,
   .privacy,
-  .advanced,
   .unavailable,
   .account-line {
     font-size: var(--fs-meta);
@@ -832,19 +840,11 @@
     color: var(--ink-2);
   }
 
-  .advanced, .advanced button, .handoff, .privacy, .unavailable, .account-line {
+  .handoff, .privacy, .unavailable, .account-line {
     display: flex;
     align-items: center;
     gap: 8px;
   }
-
-  .advanced {
-    justify-content: center;
-    gap: 24px;
-    margin-top: 8px;
-  }
-
-  .advanced button { min-height: 44px; color: var(--ink-2); }
 
   .handoff {
     margin: 8px 0 24px;
@@ -1118,6 +1118,10 @@
   /* Mobil kabuk (`container: onboarding`): tam ekran, tek sütun, 44 px hedefler.
      Adım üstten başlar; klavye açılınca odaklı alan kayarak görünür kalır. */
   @container onboarding (max-width: 600px) {
+    .alts { gap: 4px; }
+    .alts .alt { min-height: 48px; padding: 8px; gap: 8px; }
+    .provider-icon { width: 28px; height: 28px; }
+
     .form {
       flex-direction: column;
       justify-content: flex-start;
@@ -1182,5 +1186,8 @@
       top: 8px;
       right: 8px;
     }
+  }
+  @container onboarding (max-width: 359px) {
+    .provider-hint { display: none; }
   }
 </style>

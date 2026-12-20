@@ -78,3 +78,17 @@ test('Microsoft izni reddedilirse iş hesabıyla yeniden denenebilir', async ({ 
   await page.getByRole('button', { name: 'Yeniden dene' }).click();
   await expect(page.getByText(/furkan@ornek.com/)).toBeVisible();
 });
+
+test('beş giriş seçeneği aynı boyut ve görsel ağırlıkta', async ({ page }) => {
+  await page.goto('/?bos#/main');
+  const options = page.locator('.alts button');
+  await expect(options).toHaveCount(5);
+  await expect(options.first()).toBeEnabled();
+  const styles = await options.evaluateAll(buttons => buttons.map(button => {
+    const { width, height } = button.getBoundingClientRect();
+    const { backgroundColor, border, color, fontSize, fontWeight } = getComputedStyle(button);
+    const icon = getComputedStyle(button.querySelector('svg')!);
+    return { width, height, backgroundColor, border, color, fontSize, fontWeight, icon: [icon.color, icon.width] };
+  }));
+  for (const style of styles) expect(style).toEqual(styles[0]);
+});
