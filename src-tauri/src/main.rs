@@ -58,7 +58,7 @@ fn setup(app: &mut App, rt: tokio::runtime::Handle) -> Result<(), Box<dyn std::e
         tracing::info!("parolalar ve veritabanı anahtarı bellekte (tanıtım ya da test kipi)");
         Arc::new(MemorySecrets::new())
     } else {
-        Arc::new(secrets::KeyringSecrets)
+        Arc::new(secrets::keyring_store())
     };
     let dirs = Dirs::resolve(memory, || os_dirs(&handle))?;
     if !memory {

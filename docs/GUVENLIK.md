@@ -16,6 +16,7 @@ Son denetim: 2026-10-13 (beş alanda kod denetimi; bulgular doğrulanıp düzelt
 
 **Gizli bilgiler ve diskteki veri**
 - Parola ve OAuth yenileme jetonu yalnız işletim sisteminin anahtar zincirinde (`Mailhere` hizmeti). Erişim jetonu yalnız bellekte.
+- Windows’ta tek kayda sığmayan OAuth yenileme jetonlarının parçaları da yalnızca Kimlik Bilgisi Yöneticisi’nde tutulur. Yeni parçalar yazıldıktan sonra ana kayıt değiştirilir ve önceki parçalar silinir. Tek kayıtlı eski jetonlar, parolalar ve veritabanı anahtarı aynı biçimde okunur.
 - Yerel veritabanı SQLCipher ile şifreli (AES-256, sayfa başına HMAC). 256 bitlik anahtar ilk açılışta üretilir, yalnız anahtar zincirinde durur (`db-key`). Anahtar zinciri yoksa şifresiz veritabanına düşülmez.
 - Eski şifresiz veritabanı ilk açılışta, yarıda kesilmeye dayanıklı biçimde şifreliye çevrilir.
 - Veri klasörü 0700, veritabanı ve açılan ekler 0600. `secure_delete` ve FTS güvenli silme açık. Açılan ekler bir günde ve hesap kaldırılınca silinir.
