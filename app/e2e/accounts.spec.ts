@@ -26,8 +26,20 @@ test('JMAP: oturum adresi bulunur, hesap eklenir', async ({ page }) => {
 
 test('Google: tarayıcı girişi izin verir, ad sorulur, hesap eklenir', async ({ page }) => {
   await page.goto('/?bos#/main');
+  // Bekleme ekranını ölçene dek tarayıcı dönüşünü beklet.
+  await page.waitForFunction(() => !!window.__mh);
+  await page.evaluate(() => {
+    const backend = window.__mh;
+    const call = backend.call.bind(backend);
+    const consent = new Promise<void>(resolve => window.addEventListener('izin', () => resolve(), { once: true }));
+    backend.call = async (name, args) => {
+      if (name === 'oauth_sign_in') await consent;
+      return call(name, args);
+    };
+  });
   await page.getByRole('button', { name: 'Google hesabı' }).click();
   await expect(page.getByRole('heading', { name: 'Tarayıcıda giriş bekleniyor…' })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event('izin')));
   await expect(page.getByRole('heading', { name: 'Google girişi tamam' })).toBeVisible();
   await expect(page.getByLabel('Hesap adı')).toHaveValue('Gmail');
   await expect(page.getByLabel('Gönderen adın')).toHaveValue('Furkan Yıldırım');

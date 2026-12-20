@@ -45,6 +45,8 @@ Güvenlik modeli, alınan önlemler ve açık kalanlar: [`docs/GUVENLIK.md`](doc
 
 ## Geliştirme
 
+Office 365 iş ve okul hesapları ile kişisel Outlook girişi için [Microsoft Entra kurulumuna](docs/OFFICE365.md) bak.
+
 Gerekenler: Node 22, pnpm 10, Rust (stable), Perl ve `make` (SQLCipher'in OpenSSL'i kaynaktan derlenir; ilk derleme birkaç dakika sürer). Linux'ta ayrıca `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev librsvg2-dev libayatana-appindicator3-dev`. Windows'ta Visual Studio derleme araçları ve [Strawberry Perl](https://strawberryperl.com) gerekir (Git Bash'in perl'i olmaz; gerekirse `OPENSSL_SRC_PERL` ile yolu verilir).
 
 ```bash

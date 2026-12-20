@@ -118,12 +118,21 @@ pub async fn oauth_sign_in(
     oauth: State<'_, OAuthState>,
     provider: AuthKind,
     email: Option<String>,
+    office365: Option<bool>,
 ) -> Res<OAuthGrant> {
     if provider == AuthKind::Password {
         return Err(not_oauth());
     }
     let config =
         Provider::configured(provider).ok_or_else(|| OAuthError::NotConfigured.to_app(provider))?;
+    let config = if office365.unwrap_or(false) {
+        if provider != AuthKind::Microsoft {
+            return Err(not_oauth());
+        }
+        Provider::office365(config.client_id)
+    } else {
+        config
+    };
     let (run, cancelled) = oauth.begin();
     let opener = app.clone();
     let result = mh_oauth::sign_in(

@@ -130,6 +130,9 @@ pub fn authorize_url(
             .append_pair("code_challenge_method", "S256");
         if let Some(hint) = login_hint.map(str::trim).filter(|h| h.contains('@')) {
             q.append_pair("login_hint", hint);
+        } else if p.kind == mh_core::AuthKind::Microsoft {
+            // Microsoft hesap seçimini login_hint ile birlikte kabul etmez.
+            q.append_pair("prompt", "select_account");
         }
         for (k, v) in &p.extra_params {
             q.append_pair(k, v);
@@ -291,6 +294,31 @@ mod tests {
         let url = authorize_url(&m, "http://127.0.0.1:1/", "s", "c", Some(" ")).unwrap();
         assert!(!url.as_str().contains("login_hint"));
         assert!(!url.as_str().contains("access_type"));
+    }
+
+    #[test]
+    fn office365_is_ve_okul_hesabi() {
+        let p = Provider::office365("uygulama");
+        assert_eq!(p.kind, mh_core::AuthKind::Microsoft);
+        assert_eq!(
+            p.token_url,
+            "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
+        );
+        assert!(p.client_secret.is_none());
+        for hint in [None, Some(" ada@ornek.edu ")] {
+            let url = authorize_url(&p, "http://127.0.0.1:5555/", "s", "c", hint).unwrap();
+            assert_eq!(url.host_str(), Some("login.microsoftonline.com"));
+            assert_eq!(url.path(), "/organizations/oauth2/v2.0/authorize");
+            let q: std::collections::HashMap<_, _> = url.query_pairs().collect();
+            assert_eq!(q["client_id"], "uygulama");
+            assert_eq!(q["code_challenge_method"], "S256");
+            assert_eq!(q["scope"], crate::provider::MICROSOFT_SCOPES);
+            assert_eq!(q.get("login_hint").map(|v| v.as_ref()), hint.map(str::trim));
+            assert_eq!(
+                q.get("prompt").map(|v| v.as_ref()),
+                hint.is_none().then_some("select_account")
+            );
+        }
     }
 
     #[test]

@@ -69,7 +69,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Paketle
         # OAuth istemci kimlikleri derlemeye gömülür. Tanımsız ya da boşsa
-        # derleme yine geçer; Google / Microsoft düğmesi uygulama parolasına yönlendirir.
+        # derleme yine geçer; Microsoft girişi için yapılandırma uyarısı gösterilir.
         env:
           MAILHERE_GOOGLE_CLIENT_ID: ${{ secrets.MAILHERE_GOOGLE_CLIENT_ID }}
           MAILHERE_GOOGLE_CLIENT_SECRET: ${{ secrets.MAILHERE_GOOGLE_CLIENT_SECRET }}

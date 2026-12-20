@@ -2,6 +2,7 @@
 // Yalnız bu dosyadaki sabit işaretleme kullanılır; kullanıcı verisi buraya girmez.
 
 export const icons = {
+  office: '<path d="M3 21h18M5 21V4a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v17M15 9h4a1 1 0 0 1 1 1v11M8.5 7h.5m2 0h.5m-3 4h.5m2 0h.5M9 21v-5h2v5"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   inbox: '<path d="M3.5 13.5l2.6-7.1A1.5 1.5 0 0 1 7.5 5.5h9a1.5 1.5 0 0 1 1.4.9l2.6 7.1v4.5a1.5 1.5 0 0 1-1.5 1.5h-14A1.5 1.5 0 0 1 3.5 18z"/><path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',

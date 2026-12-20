@@ -16,7 +16,7 @@
   import { isMobileShell } from '../../lib/shell';
   import { mail, reloadAccounts } from '../../lib/stores/mail.svelte';
 
-  type Step = 'email' | 'found' | 'jmap' | 'oauth' | 'ready' | 'transfer';
+  type Step = 'email' | 'found' | 'jmap' | 'office' | 'oauth' | 'ready' | 'transfer';
   type Provider = Exclude<AuthKind, 'password'>;
 
   // Mobilde ilk seçenek: bilgisayardan QR ile aktarım. Bileşen tembel yüklenir;
@@ -46,7 +46,8 @@
   let jmapFinding = $state(false);
 
   // OAuth
-  let providers = $state<AuthKind[]>([]);
+  let providers = $state<AuthKind[] | null>(null);
+  let office = $state(false);
   let provider = $state<Provider>('google');
   let grant = $state<OAuthGrant | null>(null);
   let signInToken = 0;
@@ -56,18 +57,20 @@
 
   const valid = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
   const domain = $derived(email.trim().split('@')[1]?.toLowerCase() ?? '');
+  const officeDomain = $derived(/(^|\.)onmicrosoft\.com$/.test(domain));
+  const personalMicrosoft = $derived(/^(outlook\.com(\.tr)?|hotmail\.com(\.tr)?|live\.com|msn\.com)$/.test(domain));
   const domainProvider = $derived<Provider | null>(
     /^(gmail\.com|googlemail\.com)$/.test(domain)
       ? 'google'
-      : /^(outlook\.com|hotmail\.com|live\.com|msn\.com)$/.test(domain)
+      : personalMicrosoft
         ? 'microsoft'
         : null,
   );
   const needsAppPassword = $derived(
-    /^(gmail\.com|googlemail\.com|outlook\.com|hotmail\.com|live\.com|msn\.com|yahoo\.com|icloud\.com|me\.com|mac\.com)$/.test(domain),
+    /^(gmail\.com|googlemail\.com|yahoo\.com|icloud\.com|me\.com|mac\.com)$/.test(domain),
   );
   const hasAccounts = $derived(mail.accounts.length > 0);
-  const providerName = $derived(provider === 'google' ? 'Google' : 'Microsoft');
+  const providerName = $derived(office ? t('onb.office') : provider === 'google' ? 'Google' : 'Microsoft');
 
   onMount(async () => {
     try {
@@ -96,6 +99,8 @@
   async function find() {
     if (!valid || finding) return;
     reset();
+    if (officeDomain) return openOffice();
+    if (personalMicrosoft) return chooseProvider('microsoft');
     finding = true;
     notFound = false;
     try {
@@ -111,6 +116,10 @@
       smtp = { host: `smtp.${domain}`, port: 465, security: 'tls', username: email.trim() };
     } finally {
       finding = false;
+    }
+    if (config && imap.host.toLowerCase().replace(/\.$/, '') === 'outlook.office365.com') {
+      openOffice();
+      return;
     }
     defaults();
     step = 'found';
@@ -223,30 +232,50 @@
 
   // ---------------------------------------------------------------- OAuth
 
+  function openOffice() {
+    reset();
+    password = '';
+    showPass = false;
+    step = 'office';
+  }
+
+  function startOffice() {
+    if (email.trim() && !valid) {
+      error = t('onb.invalidEmail');
+      return;
+    }
+    void signIn('microsoft', true);
+  }
+
   function chooseProvider(p: Provider) {
+    if (!providers || finding) return;
     reset();
     if (providers.includes(p)) {
       void signIn(p);
       return;
     }
-    // Bu derlemede istemci kimliği yok: uygulama parolasıyla IMAP.
-    notice = t('onb.oauthUnavailable', { provider: p === 'google' ? 'Google' : 'Microsoft' });
-    if (!email.includes('@')) email = p === 'google' ? '@gmail.com' : '@outlook.com';
+    if (p === 'microsoft') {
+      notice = t('onb.microsoftMissing');
+      return;
+    }
+    notice = t('onb.oauthUnavailable', { provider: 'Google' });
+    if (!email.includes('@')) email = '@gmail.com';
     document.getElementById('onb-email')?.focus();
   }
 
-  async function signIn(p: Provider) {
+  async function signIn(p: Provider, work = false) {
+    office = work;
     const token = ++signInToken;
     provider = p;
     grant = null;
     reset();
     step = 'oauth';
     try {
-      const g = await call('oauth_sign_in', { provider: p, email: valid ? email.trim() : null });
+      const g = await call('oauth_sign_in', { provider: p, email: valid ? email.trim() : null, office365: work });
       if (token !== signInToken) return;
       grant = g;
       email = g.email;
-      name = '';
+      name = office && officeDomain ? t('onb.office') : '';
       displayName = g.displayName ?? '';
       defaults(g.email);
     } catch (e) {
@@ -255,10 +284,11 @@
   }
 
   function leaveOauth() {
+    if (adding) return;
     signInToken++;
     grant = null;
     reset();
-    step = 'email';
+    step = office ? 'office' : 'email';
   }
 
   async function addOauth() {
@@ -330,7 +360,25 @@
 
 <div class="onb" class:full={!hasAccounts}>
   <aside class="brand">
-    <Logo size={40} inverse />
+    <div class="wordmark"><Logo size={36} inverse />{t('app.name')}</div>
+    <div class="post" aria-hidden="true">
+      <svg viewBox="0 0 320 236" fill="none">
+        <g stroke="currentColor" opacity=".24">
+          <circle cx="160" cy="118" r="112" stroke-dasharray="3 6" />
+          <circle cx="160" cy="118" r="88" />
+          <path d="M0 177C59 236 277 198 316 66" stroke-width="1.5" stroke-dasharray="5 6"/>
+        </g>
+        <g transform="rotate(-10 160 118)" stroke-linejoin="round">
+          <path d="M86 106l67-54q7-6 14 0l67 54v81H86Z" fill="var(--brand-ink-2)"/>
+          <rect x="104" y="68" width="112" height="99" rx="8" fill="currentColor" stroke="var(--brand)" stroke-width="3"/>
+          <path d="M124 91h34m-34 14h70m-70 14h49" stroke="var(--brand)" stroke-width="5" stroke-linecap="round"/>
+          <path d="M86 106l74 50 74-50v75q0 8-8 8H94q-8 0-8-8Z" fill="var(--brand-ink-2)" stroke="var(--brand)" stroke-width="3"/>
+          <path d="M88 187l65-46q7-5 14 0l65 46" fill="currentColor" stroke="var(--brand)" stroke-width="3"/>
+          <circle cx="215" cy="69" r="15" fill="var(--signal)" stroke="var(--brand)" stroke-width="4"/>
+        </g>
+        <path d="M58 67v16m-8-8h16m198 75v12m-6-6h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+      </svg>
+    </div>
     <h2>{t('onb.headline')}</h2>
     <ul>
       <li><Icon name="shield" size={20} /><span>{t('onb.p1')}</span></li>
@@ -343,15 +391,28 @@
     <!-- Mobil kabukta marka panosu gizlidir; işaret formun üstünde durur (kapsayıcı sorgusu). -->
     <div class="mark" aria-hidden="true"><Logo size={32} /><span>{t('app.name')}</span></div>
     {#if hasAccounts && step !== 'ready'}
-      <button class="btn-icon close" aria-label={t('act.close')} onclick={openInbox}><Icon name="x" /></button>
+      <button class="btn-icon close" aria-label={t('act.close')} disabled={adding} onclick={openInbox}><Icon name="x" /></button>
     {/if}
 
     {#if step === 'email'}
       <div class="step">
         <h1>{t('onb.title')}</h1>
         <p class="lead">{t('onb.lead')}</p>
+        <div class="alts">
+          {#if receive}
+            <button class="alt across" disabled={finding} onclick={() => ((step = 'transfer'), reset())}><Icon name="qr" />{t('aktar.onboarding')}</button>
+          {/if}
+          <button class="alt across work" disabled={finding} onclick={openOffice}>
+            <span class="work-icon"><Icon name="office" size={24} /></span>
+            <span class="work-copy"><strong>{t('onb.office')}</strong><span>{t('onb.work')}</span></span>
+            <Icon name="chevronRight" />
+          </button>
+          <button class="alt" disabled={finding || !providers} onclick={() => chooseProvider('google')}><Icon name="globe" />{t('onb.google')}</button>
+          <button class="alt" disabled={finding || !providers} onclick={() => chooseProvider('microsoft')}><Icon name="grid" />{t('onb.microsoft')}</button>
+        </div>
+        {#if notice}<p class="note top" role="status">{notice}</p>{/if}
+        <div class="or"><span></span>{t('onb.or')}<span></span></div>
         <label class="label" for="onb-email">{t('onb.email')}</label>
-        <!-- svelte-ignore a11y_autofocus -->
         <input
           id="onb-email"
           class="input"
@@ -360,21 +421,36 @@
           placeholder={t('placeholder.email')}
           bind:value={email}
           onkeydown={(e) => e.key === 'Enter' && find()}
-          autofocus
+          disabled={finding}
+          oninput={reset}
         />
         {#if error}<p class="error">{error}</p>{/if}
-        {#if notice}<p class="note top" role="status">{notice}</p>{/if}
-        <button class="btn-primary wide" disabled={!valid || finding} onclick={find}>{finding ? t('onb.finding') : t('onb.continue')}</button>
-        <div class="or"><span></span>{t('onb.or')}<span></span></div>
-        <div class="alts">
-          {#if receive}
-            <button class="alt" onclick={() => ((step = 'transfer'), reset())}><Icon name="qr" />{t('aktar.onboarding')}</button>
-          {/if}
-          <button class="alt" onclick={() => chooseProvider('google')}><Icon name="globe" />{t('onb.google')}</button>
-          <button class="alt" onclick={() => chooseProvider('microsoft')}><Icon name="grid" />{t('onb.microsoft')}</button>
-          <button class="alt" onclick={manual}><Icon name="settings" />{t('onb.manual')}</button>
-          <button class="alt" onclick={openJmap}><Icon name="server" />{t('onb.jmap')}</button>
+        <button class="btn-primary wide" disabled={!valid || finding || (personalMicrosoft && !providers)} onclick={find}>{finding ? t('onb.finding') : t('onb.continue')}</button>
+        <div class="advanced">
+          <button class="link" disabled={finding} onclick={manual}><Icon name="settings" size={16} />{t('onb.manual')}</button>
+          <button class="link" disabled={finding} onclick={openJmap}><Icon name="server" size={16} />{t('onb.jmap')}</button>
         </div>
+      </div>
+    {:else if step === 'office'}
+      <div class="step">
+        <button class="link back" onclick={() => ((step = 'email'), reset())}><Icon name="chevronLeft" size={16} />{t('onb.back')}</button>
+        <div class="handoff" aria-hidden="true">
+          <Logo size={44} /><span></span><Icon name="lock" /><span></span><span class="work-icon"><Icon name="office" size={26} /></span>
+        </div>
+        <h1>{t('onb.officeTitle')}</h1>
+        <p class="lead">{t('onb.officeLead')}</p>
+        {#if providers?.includes('microsoft')}
+          <label class="label" for="office-email">{t('onb.officeEmail')}</label>
+          <input id="office-email" class="input" type="email" autocomplete="email" placeholder={t('placeholder.email')}
+            bind:value={email} oninput={reset} onkeydown={(e) => e.key === 'Enter' && startOffice()} />
+          {#if error}<p class="error" role="alert">{error}</p>{/if}
+          <button class="btn-primary wide" onclick={startOffice}>{t('onb.officeContinue')}<Icon name="external" size={16} /></button>
+          <p class="privacy"><Icon name="shield" size={16} />{t('onb.officePrivacy')}</p>
+        {:else if providers}
+          <p class="unavailable" role="status"><Icon name="info" />{t('onb.microsoftMissing')}</p>
+        {:else}
+          <div class="bar"><div class="fill indeterminate"></div></div>
+        {/if}
       </div>
     {:else if step === 'transfer'}
       <div class="step">
@@ -420,7 +496,7 @@
           <label><span class="label">{t('onb.displayName')}</span><input class="input small" bind:value={displayName} /></label>
         </div>
 
-        {#if domainProvider && providers.includes(domainProvider)}
+        {#if domainProvider && providers?.includes(domainProvider)}
           <button class="alt browser" onclick={() => signIn(domainProvider)}>
             <Icon name={domainProvider === 'google' ? 'globe' : 'grid'} />{t('onb.useBrowser')}
             <span class="meta">{domainProvider === 'google' ? 'Google' : 'Microsoft'}</span>
@@ -497,21 +573,24 @@
       </div>
     {:else if step === 'oauth'}
       <div class="step">
-        <button class="link back" onclick={leaveOauth}><Icon name="chevronLeft" size={14} />{t('onb.back')}</button>
+        <button class="link back" disabled={adding} onclick={leaveOauth}><Icon name="chevronLeft" size={14} />{t('onb.back')}</button>
         {#if !grant}
           <span class="wait-icon" class:failed={!!error}><Icon name={provider === 'google' ? 'globe' : 'grid'} size={28} /></span>
-          <h1>{t('onb.oauthWaiting')}</h1>
-          <p class="lead">{t('onb.oauthLead', { provider: providerName })}</p>
+          <h1 aria-live="polite">{error ? t('onb.oauthFailed') : t('onb.oauthWaiting')}</h1>
           {#if error}
             <p class="error" role="alert">{error}</p>
-            <button class="btn-primary wide" onclick={() => signIn(provider)}>{t('act.retry')}</button>
+            <button class="btn-primary wide" onclick={() => signIn(provider, office)}>{t('act.retry')}</button>
           {:else}
+            <p class="lead">{t('onb.oauthLead', { provider: providerName })}</p>
             <div class="bar"><div class="fill indeterminate"></div></div>
           {/if}
         {:else}
           <span class="ok-icon"><Icon name="check" size={32} /></span>
           <h1>{t('onb.oauthDone', { provider: providerName })}</h1>
           <p class="lead">{t('onb.oauthReady', { email: grant.email })}</p>
+          {#if office}
+            <div class="account-line"><Icon name="office" size={20} />{t('onb.work')}<Icon name="check" size={16} /></div>
+          {/if}
           <div class="names">
             <label><span class="label">{t('onb.name')}</span><input class="input small" bind:value={name} /></label>
             <label><span class="label">{t('onb.displayName')}</span><input class="input small" bind:value={displayName} /></label>
@@ -563,12 +642,38 @@
 
   .brand {
     flex: none;
-    width: 380px;
+    width: clamp(340px, 35%, 480px);
     display: flex;
     flex-direction: column;
     padding: 40px 40px 36px;
     background: var(--brand);
     color: var(--brand-ink);
+  }
+
+  .wordmark {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: var(--fs-section);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .post {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  .post svg {
+    width: 100%;
+    max-height: 36vh;
+  }
+
+  @media (max-height: 640px) {
+    .post { display: none; }
+    .brand { overflow-y: auto; }
   }
 
   .brand h2 {
@@ -577,7 +682,7 @@
     line-height: 1.15;
     font-weight: 600;
     letter-spacing: -0.025em;
-    text-wrap: balance;
+    text-wrap: pretty;
   }
 
   ul {
@@ -621,7 +726,7 @@
 
   .step {
     width: 100%;
-    max-width: 420px;
+    max-width: 440px;
     margin: auto 0;
     display: flex;
     flex-direction: column;
@@ -635,6 +740,7 @@
   }
 
   .lead {
+    overflow-wrap: anywhere;
     margin: 6px 0 24px;
     color: var(--ink-2);
   }
@@ -684,9 +790,81 @@
     background: var(--surface);
   }
 
-  .alt:disabled {
+  .across { grid-column: 1 / -1; }
+
+  .alt.work {
+    height: auto;
+    min-height: 76px;
+    padding: 12px 16px;
+    gap: 12px;
+  }
+
+  .alt.work:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+
+  .work-icon {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border-radius: var(--r-card);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+  }
+
+  .work-copy {
+    display: grid;
+    gap: 4px;
+    flex: 1;
+  }
+
+  .work-copy strong { font-weight: 600; }
+
+  .work-copy span,
+  .privacy,
+  .advanced,
+  .unavailable,
+  .account-line {
+    font-size: var(--fs-meta);
+    font-weight: 400;
+    color: var(--ink-2);
+  }
+
+  .advanced, .advanced button, .handoff, .privacy, .unavailable, .account-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .advanced {
+    justify-content: center;
+    gap: 24px;
+    margin-top: 8px;
+  }
+
+  .advanced button { min-height: 44px; color: var(--ink-2); }
+
+  .handoff {
+    margin: 8px 0 24px;
     color: var(--ink-3);
   }
+
+  .handoff span:empty {
+    width: 32px;
+    border-top: 1px dashed var(--line-strong);
+  }
+
+  .privacy { margin-top: 16px; align-items: flex-start; }
+  .unavailable, .account-line {
+    padding: 16px;
+    background: var(--surface);
+    border-radius: var(--r-row);
+  }
+  .unavailable { align-items: flex-start; }
+  .account-line { margin-bottom: 16px; }
+  .account-line :global(.icon:last-child) { margin-left: auto; color: var(--ok); }
 
   .back {
     align-self: flex-start;
@@ -942,29 +1120,36 @@
   @container onboarding (max-width: 600px) {
     .form {
       flex-direction: column;
+      justify-content: flex-start;
       align-items: stretch;
-      padding: 20px 16px 32px;
+      padding: 20px 16px 16px;
     }
 
     .mark {
       display: flex;
       align-items: center;
       gap: 10px;
-      margin-bottom: 28px;
+      margin-bottom: 20px;
       font-weight: 600;
     }
 
     .step {
-      margin: 0 0 auto;
+      margin: 0 auto auto;
+      flex: none;
     }
 
-    .alts,
+    .lead { margin-bottom: 16px; }
+    .or { margin: 16px 0 12px; }
+
     .names {
       grid-template-columns: minmax(0, 1fr);
     }
 
     .alt {
-      height: 48px;
+      min-height: 48px;
+      height: auto;
+      padding: 8px;
+      gap: 8px;
     }
 
     .back,

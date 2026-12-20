@@ -156,7 +156,7 @@ jobs:
       - run: pnpm tauri build -- --locked
         env:
           # OAuth istemci kimlikleri derlemeye gömülür. Tanımsız ya da boşsa
-          # derleme yine geçer; yalnız Google / Microsoft girişi gizlenir.
+          # derleme yine geçer; Microsoft girişi için yapılandırma uyarısı gösterilir.
           MAILHERE_GOOGLE_CLIENT_ID: ${{ secrets.MAILHERE_GOOGLE_CLIENT_ID }}
           MAILHERE_GOOGLE_CLIENT_SECRET: ${{ secrets.MAILHERE_GOOGLE_CLIENT_SECRET }}
           MAILHERE_MICROSOFT_CLIENT_ID: ${{ secrets.MAILHERE_MICROSOFT_CLIENT_ID }}

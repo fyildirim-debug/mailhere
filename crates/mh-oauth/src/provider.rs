@@ -90,6 +90,17 @@ impl Provider {
         }
     }
 
+    /// Office 365 yalnız iş/okul hesabı kabul eder. Aynı genel istemci
+    /// kullanılır; saklanan Microsoft oturumu /common üzerinden yenilenir.
+    pub fn office365(client_id: impl Into<String>) -> Self {
+        Self {
+            authorize_url: "https://login.microsoftonline.com/organizations/oauth2/v2.0/authorize"
+                .into(),
+            token_url: "https://login.microsoftonline.com/organizations/oauth2/v2.0/token".into(),
+            ..Self::microsoft(client_id)
+        }
+    }
+
     /// Ortamdan (çalışma anı, yoksa derleme anı) ayarlanmış sağlayıcı.
     /// İstemci kimliği yoksa `None`.
     pub fn configured(kind: AuthKind) -> Option<Self> {

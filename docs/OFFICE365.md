@@ -1,0 +1,21 @@
+# Office 365 ve kişisel Outlook girişi
+
+## Tek seferlik kayıt
+
+Uygulama yayıncısı, uygulama kaydetme yetkisi olan hesabıyla kendi Microsoft Entra dizininde bir kayıt oluşturur. Son kullanıcıların uygulama kaydı açması gerekmez.
+
+1. [Azure Cloud Shell](https://shell.azure.com/) üzerinde Bash seçip [kayıt betiğini](../scripts/office365-kayit.sh) yükle ve `bash office365-kayit.sh` çalıştır. Yerel Azure CLI ve jq ile de `az login --allow-no-subscriptions` sonrasında `bash scripts/office365-kayit.sh` çalışır. Ekrandaki dizin kimliğini kontrol et.
+2. Alternatif olarak [Entra uygulama kayıtlarında](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) Mailhere için tüm kuruluş dizinlerini ve kişisel Microsoft hesaplarını destekleyen bir kayıt aç. Mobil ve masaüstü uygulamaları için dönüş adresi `http://127.0.0.1/` olmalı. Portal HTTP ile IP adresini kabul etmezse Microsoft Graph bildiriminde `publicClient.redirectUris` alanına ekle. Uygulama her seferinde rastgele bir yerel port açar. Web veya SPA platformu seçme.
+3. Office 365 Exchange Online altında devredilmiş izinleri doğrula (`IMAP.AccessAsUser.All`, `SMTP.Send`). Girişte ayrıca `openid email profile offline_access` istenir. Kurumun izin politikasına göre yönetici onayı gerekebilir. İstemci sırrı oluşturma.
+4. **Application (client) ID** değerini hem mailhere hem mailheremobile deposunda Settings → Secrets and variables → Actions altında `MAILHERE_MICROSOFT_CLIENT_ID` adıyla tanımla. Object ID veya Tenant ID kullanma. İki uygulamayı da yeniden derle. Eski kurulumlara otomatik olarak eklenmez.
+
+Geliştirme derlemesi için ortam değişkenini ayarlayıp `pnpm tauri dev` çalıştır. Yayın derlemeleri yalnızca derleme anında verilen kimliği kullanır. Tarayıcıda `pnpm dev` sahte arka uç kullanır, canlı giriş yapmaz.
+
+## Cihazda doğrulama
+
+- Hesap ekle → Office 365 → Microsoft ile devam et. Adres yazılmadığında Microsoft hesap seçicisi açılır. İş ve okul hesapları `organizations`, kişisel Outlook seçeneği `common` uç noktasını kullanır.
+- Sistem tarayıcısında MFA ve izni tamamla. Android'de Mailhere'ye geri dön. Gösterilen adresi doğrula ve hesabı ekle. Yeniden giriş aynı Microsoft hesabının oturumunu yeniler.
+- Gelen postayı, gönderimi ve uygulamayı yeniden açtıktan sonra eşitlemeyi dene. Posta kutusunda IMAP ve OAuth ile SMTP AUTH erişimi kurumca desteklenmelidir. Kurum ilkeleri engelliyorsa yöneticinle görüş.
+- İzni reddetme, geri dönme, zaman aşımı ve tekrar giriş akışlarını dene. Uygulama parolası istenmemeli.
+
+[Microsoft dönüş adresi kuralları](https://learn.microsoft.com/en-us/entra/identity-platform/reply-url) · [Exchange Online OAuth izinleri](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth)

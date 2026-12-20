@@ -1032,7 +1032,7 @@ export interface Commands {
   /** Bu derlemede istemci kimliği tanımlı sağlayıcılar. */
   oauth_providers: [Record<string, never>, AuthKind[]];
   /** Tarayıcıda girişi başlatır, dönüşü bekler; jetonlar arka uçta kalır. */
-  oauth_sign_in: [{ provider: AuthKind; email: string | null }, OAuthGrant];
+  oauth_sign_in: [{ provider: AuthKind; email: string | null; office365?: boolean }, OAuthGrant];
   account_add_oauth: [{ input: NewOAuthAccount }, Account];
 
   account_update: [{ id: AccountId; update: AccountUpdate }, Account];

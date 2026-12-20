@@ -1159,10 +1159,10 @@ export function createMockBackend(opts: MockOptions = {}): MockBackend {
       return newAccount({ ...input, kind: 'jmap', imap: null, smtp: null, jmapUrl: input.sessionUrl, auth: 'password' });
     },
     oauth_providers: () => ['google', 'microsoft'],
-    oauth_sign_in: async ({ provider, email }) => {
+    oauth_sign_in: async ({ provider, email, office365 }) => {
       await new Promise((r) => setTimeout(r, 300));
       const grantId = `grant-${nextId++}`;
-      const addr = email?.includes('@') ? email : provider === 'google' ? 'furkan@gmail.com' : 'furkan@outlook.com';
+      const addr = email?.includes('@') ? email : provider === 'google' ? 'furkan@gmail.com' : office365 ? 'furkan@ornek.com' : 'furkan@outlook.com';
       grants.set(grantId, { provider, email: addr, displayName: 'Furkan Yıldırım' });
       return { grantId, provider, email: addr, displayName: 'Furkan Yıldırım' };
     },
