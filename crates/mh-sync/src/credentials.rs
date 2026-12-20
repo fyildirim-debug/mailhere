@@ -23,6 +23,10 @@ use crate::secrets::{password_for, SecretStore};
 /// Erişim jetonunun bitişine bundan az kaldıysa yenilenir.
 const REFRESH_MARGIN: Duration = Duration::from_secs(60);
 
+/// Microsoft Graph kapsamı: sunucu itmesi için gelen kutusu aboneliği
+/// (`mh_app::push`). Yalnız ileti üst bilgisi; Mailhere postayı IMAP'ten okur.
+pub const GRAPH_SCOPES: &str = "https://graph.microsoft.com/Mail.ReadBasic offline_access";
+
 /// Bir sunucuya giriş için kimlik bilgisi.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Credentials {
@@ -100,6 +104,8 @@ enum Slot {
 pub struct TokenProvider {
     resolve: ProviderResolver,
     slots: Mutex<HashMap<AccountId, Arc<tokio::sync::Mutex<Slot>>>>,
+    /// Microsoft Graph erişim jetonları (posta jetonundan ayrı kaynak).
+    graph: Mutex<HashMap<AccountId, (String, Instant)>>,
 }
 
 impl Default for TokenProvider {
@@ -113,6 +119,78 @@ impl TokenProvider {
         Self {
             resolve,
             slots: Mutex::default(),
+            graph: Mutex::default(),
+        }
+    }
+
+    fn graph_cached(&self, account_id: &str) -> Option<String> {
+        self.graph
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(account_id)
+            .filter(|(_, until)| *until > Instant::now() + REFRESH_MARGIN)
+            .map(|(t, _)| t.clone())
+    }
+
+    /// Microsoft Graph erişim jetonu (sunucu itmesi aboneliği için,
+    /// [`GRAPH_SCOPES`]). Aynı yenileme jetonuyla ayrı kapsamda alınır.
+    ///
+    /// `Ok(None)`: bu hesapta Graph yok (Microsoft hesabı değil) ya da izin
+    /// verilmemiş (uygulama kaydında `Mail.ReadBasic` ya da onayı eksik).
+    /// İzin eksikliği posta oturumunu "iptal edildi" saymaz; posta IMAP'ten
+    /// gelmeye devam eder. `Err`: geçici hata (ağ, sağlayıcı).
+    ///
+    /// Yenileme, hesabın posta jetonu yenilemesiyle aynı kilitte yürür:
+    /// Microsoft her yenilemede yeni yenileme jetonu verir; iki istek aynı
+    /// eski jetonla yarışmasın, dönen jeton saklansın.
+    pub async fn graph_token(
+        &self,
+        secrets: &Arc<dyn SecretStore>,
+        account: &Account,
+    ) -> AppResult<Option<String>> {
+        let kind = account.auth;
+        if kind != AuthKind::Microsoft {
+            return Ok(None);
+        }
+        if let Some(t) = self.graph_cached(&account.id) {
+            return Ok(Some(t));
+        }
+        let slot = self.slot(&account.id);
+        let slot = slot.lock().await;
+        if matches!(*slot, Slot::Revoked) {
+            return Ok(None);
+        }
+        if let Some(t) = self.graph_cached(&account.id) {
+            return Ok(Some(t));
+        }
+        let mut provider =
+            (self.resolve)(kind).ok_or_else(|| OAuthError::NotConfigured.to_app(kind))?;
+        provider.scopes = GRAPH_SCOPES.into();
+        let key = oauth_secret_key(&account.id);
+        let refresh_token = {
+            let (s, k) = (secrets.clone(), key.clone());
+            blocking(move || s.get(&k)).await?
+        }
+        .ok_or_else(|| missing_grant(kind))?;
+        match mh_oauth::refresh(&provider, &refresh_token).await {
+            Ok(t) => {
+                if let Some(new) = t.refresh_token.filter(|n| *n != refresh_token) {
+                    let s = secrets.clone();
+                    if let Err(e) = blocking(move || s.set(&key, &new)).await {
+                        tracing::warn!(account = %account.id, error = %e.message, "yeni yenileme jetonu saklanamadı");
+                    }
+                }
+                self.graph
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(account.id.clone(), (t.access_token.clone(), t.expires_at));
+                Ok(Some(t.access_token))
+            }
+            Err(OAuthError::InvalidGrant) => {
+                tracing::info!(account = %account.id, "Microsoft Graph izni yok; sunucu itmesi kurulmadı");
+                Ok(None)
+            }
+            Err(e) => Err(e.to_app(kind)),
         }
     }
 
@@ -221,6 +299,10 @@ impl TokenProvider {
     /// Hesap kaldırıldı: önbelleği sil (anahtar zinciri kaydını çağıran siler).
     pub fn forget(&self, account_id: &str) {
         self.slots
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(account_id);
+        self.graph
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(account_id);
@@ -440,6 +522,84 @@ mod tests {
         got.dedup();
         assert_eq!(got.len(), 1);
         assert_eq!(fake.refresh_count(), 1);
+    }
+
+    /// Graph jetonu posta jetonundan ayrı kapsamla (`Mail.ReadBasic`) alınır
+    /// ve kendi önbelleğindedir.
+    #[tokio::test]
+    async fn graph_jetonu_ayri_kapsamla_alinir() {
+        let (fake, secrets, tokens) = setup().await;
+        let a = account(AuthKind::Microsoft);
+        let g1 = tokens.graph_token(&secrets, &a).await.unwrap().unwrap();
+        let g2 = tokens.graph_token(&secrets, &a).await.unwrap().unwrap();
+        assert_eq!(g1, g2, "önbellekten");
+        assert_eq!(fake.refresh_count(), 1);
+        assert_eq!(
+            fake.lock()
+                .refresh_scopes
+                .last()
+                .cloned()
+                .flatten()
+                .as_deref(),
+            Some(GRAPH_SCOPES)
+        );
+        let posta = tokens.access_token(&secrets, &a).await.unwrap();
+        assert_ne!(posta, g1, "posta jetonu ayrı");
+        assert_eq!(fake.refresh_count(), 2);
+        assert_ne!(
+            fake.lock()
+                .refresh_scopes
+                .last()
+                .cloned()
+                .flatten()
+                .as_deref(),
+            Some(GRAPH_SCOPES)
+        );
+        // Google ve parola hesabında Graph yok; ağa çıkılmaz.
+        assert_eq!(
+            tokens
+                .graph_token(&secrets, &account(AuthKind::Google))
+                .await
+                .unwrap(),
+            None
+        );
+        assert_eq!(fake.refresh_count(), 2);
+    }
+
+    /// Graph izni verilmemişse (yönetici onayı yok) itme kurulmaz ama posta
+    /// oturumu "iptal edildi" sayılmaz.
+    #[tokio::test]
+    async fn graph_izni_yoksa_posta_oturumu_bozulmaz() {
+        let (fake, secrets, tokens) = setup().await;
+        fake.lock().ungranted_scope = Some("Mail.ReadBasic".into());
+        let a = account(AuthKind::Microsoft);
+        assert_eq!(tokens.graph_token(&secrets, &a).await.unwrap(), None);
+        assert!(tokens.access_token(&secrets, &a).await.is_ok());
+        // İzin sonradan verilince Graph jetonu alınır.
+        fake.lock().ungranted_scope = None;
+        assert!(tokens.graph_token(&secrets, &a).await.unwrap().is_some());
+    }
+
+    /// Microsoft dönen yenileme jetonu Graph isteğinde de saklanır; posta
+    /// ve Graph yenilemeleri aynı hesapta sırayla yürür.
+    #[tokio::test]
+    async fn graph_yenilemesinde_donen_jeton_saklanir() {
+        let (fake, secrets, tokens) = setup().await;
+        fake.lock().rotate_refresh = true;
+        let a = account(AuthKind::Microsoft);
+        let tokens = Arc::new(tokens);
+        let (t1, s1, a1) = (tokens.clone(), secrets.clone(), a.clone());
+        let (t2, s2, a2) = (tokens.clone(), secrets.clone(), a.clone());
+        let (g, p) = tokio::join!(async move { t1.graph_token(&s1, &a1).await }, async move {
+            t2.access_token(&s2, &a2).await
+        },);
+        assert!(g.unwrap().is_some());
+        assert!(
+            p.is_ok(),
+            "eşzamanlı yenilemeler birbirinin jetonunu geçersiz kılmaz"
+        );
+        tokens.forget(&a.id);
+        assert!(tokens.access_token(&secrets, &a).await.is_ok());
     }
 
     #[tokio::test]

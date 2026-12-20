@@ -20,7 +20,8 @@ pub use conn::{
     ImapStream,
 };
 pub use credentials::{
-    credentials_for, oauth_secret_key, token_rejected, Credentials, ProviderResolver, TokenProvider,
+    credentials_for, oauth_secret_key, token_rejected, Credentials, ProviderResolver,
+    TokenProvider, GRAPH_SCOPES,
 };
 pub use discover::discover;
 pub use engine::{assign_roles, fetch_body, is_syncable, Assigned, Listed, SyncManager};

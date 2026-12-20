@@ -22,9 +22,17 @@
 //! IMAP eşitlemesini tetikler. Parola IMAP sunucusunun kendi adı dışına
 //! gitmez. JMAP'i olmayan sunucu bir hafta yeniden denenmez.
 //!
-//! Sağlayıcılar: şimdilik yalnız JMAP (Stalwart) açık. Gmail (`users.watch`)
-//! ve Microsoft Graph (abonelik) için aktarıcı uçları hazırdır; uygulama
-//! tarafı [`Saglayici`] ile genişler (OAuth izinleri gelince).
+//! Microsoft hesaplarında (Office 365, Outlook.com) abonelik Microsoft
+//! Graph'ta kurulur: gelen kutusuna yeni ileti düşünce Graph aktarıcının
+//! `/v1/graph/{id}` ucuna haber verir (`clientState` aktarıcının bu aboneye
+//! ayırdığı anahtardır). Graph jetonu posta jetonundan ayrıdır
+//! (`mh_sync::GRAPH_SCOPES`, `Mail.ReadBasic`); uygulama kaydında izin ya da
+//! yönetici onayı yoksa itme kurulmaz, posta IMAP IDLE ile gelmeye devam
+//! eder ve her düzenlemede yeniden denenir. Abonelik 7 günden kısadır, 2
+//! günden az kalınca uzatılır.
+//!
+//! Gmail (`users.watch`) için aktarıcı ucu hazırdır; uygulama tarafı
+//! [`Saglayici`] ile genişler (OAuth izni gelince).
 //!
 //! Gizlilik: aktarıcıya ne parola ne posta adresi (JMAP'te) gider; aktarıcı
 //! yalnız "şu abone değişti" bilir. Yönetim anahtarı ve durum kasada
@@ -55,6 +63,15 @@ pub const PENDING_KEY: &str = "push-bekleyen";
 const GUN_MS: i64 = 24 * 3600 * 1000;
 /// İstenen abonelik süresi (sunucu kısaltabilir).
 const SURE_MS: i64 = 7 * GUN_MS;
+/// Graph aboneliği: Outlook iletilerinde en çok 10080 dakikadan kısa.
+const GRAPH_SURE_MS: i64 = 7 * GUN_MS - 3600 * 1000;
+// Outlook iletisi aboneliği 10080 dakikadan kısa olmalı ve uzatma eşiğinden
+// uzun (yoksa her düzenlemede uzatılır).
+const _: () = assert!(GRAPH_SURE_MS < 10_080 * 60 * 1000 && GRAPH_SURE_MS > UZAT_ESIGI_MS);
+/// Microsoft Graph API kökü.
+const GRAPH_URL: &str = "https://graph.microsoft.com/v1.0";
+/// Gelen kutusundaki yeni iletiler.
+const GRAPH_KAYNAK: &str = "me/mailFolders('inbox')/messages";
 /// Bundan az kalınca uzatılır.
 const UZAT_ESIGI_MS: i64 = 2 * GUN_MS;
 /// Aktarıcıya canlılık aralığı.
@@ -83,12 +100,16 @@ impl Saglayici {
     }
 }
 
-/// Hesabın itme sağlayıcısı; yalnız etkin olanlar. Gmail ve Graph, OAuth
-/// izinleri (Gmail API `users.watch`, Graph `Mail.ReadBasic`) eklenince
-/// burada açılır.
+/// Hesabın itme sağlayıcısı; yalnız etkin olanlar. Gmail, OAuth izni
+/// (Gmail API `users.watch`) eklenince burada açılır.
 pub fn saglayici(account: &Account) -> Option<Saglayici> {
     match account.kind {
         AccountKind::Jmap if mh_jmap::is_syncable(account) => Some(Saglayici::Jmap),
+        AccountKind::Imap
+            if account.auth == AuthKind::Microsoft && mh_sync::is_syncable(account) =>
+        {
+            Some(Saglayici::Graph)
+        }
         AccountKind::Imap if imap_jmap_adresi(account).is_some() => Some(Saglayici::Jmap),
         _ => None,
     }
@@ -137,6 +158,10 @@ pub struct Abone {
     /// Aktarıcıya son canlılık (ms).
     #[serde(default)]
     pub canlilik: i64,
+    /// Graph aboneliğinin `clientState` değeri (aktarıcı verir; bildirim
+    /// bununla eşlenir).
+    #[serde(default)]
+    pub istemci_durumu: Option<String>,
 }
 
 /// Bir hesap için yapılacak iş.
@@ -260,6 +285,42 @@ pub fn guncelleme_coz(v: &Value, id: &str) -> SetSonuc {
     hata_coz(v.get("notUpdated").and_then(|n| n.get(id)))
 }
 
+/// Graph abonelik isteğinin gövdesi (`POST /subscriptions`).
+pub fn graph_govde(url: &str, istemci_durumu: &str, bitis_ms: i64) -> Value {
+    json!({
+        "changeType": "created",
+        "notificationUrl": url,
+        "resource": GRAPH_KAYNAK,
+        "expirationDateTime": utc_tarih(bitis_ms),
+        "clientState": istemci_durumu,
+    })
+}
+
+/// Graph abonelik yanıtı: oluşturma (kimlikli) ya da uzatma; 404 abonelik
+/// yok (süresi dolmuş ya da silinmiş).
+pub fn graph_coz(durum: u16, v: &Value) -> SetSonuc {
+    let bitis = v
+        .get("expirationDateTime")
+        .and_then(Value::as_str)
+        .and_then(utc_ms);
+    match durum {
+        200..=299 => match v.get("id").and_then(Value::as_str) {
+            Some(id) => SetSonuc::Olustu {
+                id: id.to_owned(),
+                bitis,
+            },
+            None => SetSonuc::Guncellendi { bitis },
+        },
+        404 => SetSonuc::Yok,
+        _ => SetSonuc::Hata(
+            v.get("error")
+                .and_then(|e| e.get("code"))
+                .and_then(Value::as_str)
+                .map_or_else(|| durum.to_string(), str::to_owned),
+        ),
+    }
+}
+
 fn hata_coz(e: Option<&Value>) -> SetSonuc {
     match e.and_then(|e| e.get("type")).and_then(Value::as_str) {
         Some("notFound") => SetSonuc::Yok,
@@ -297,6 +358,25 @@ struct RelayKayit {
     id: String,
     gizli: String,
     url: String,
+    /// Graph aboneliğine verilecek `clientState`.
+    #[serde(default, rename = "clientState")]
+    istemci_durumu: Option<String>,
+}
+
+fn graph_http() -> reqwest::Client {
+    // Abonelik kurulurken Graph aktarıcının adresini sınar (10 sn'ye kadar).
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .https_only(true)
+        .build()
+        .unwrap_or_default()
+}
+
+fn graph_izni_yok() -> AppError {
+    AppError::new(
+        ErrorCode::Auth,
+        "Microsoft Graph izni yok: uygulama kaydına Mail.ReadBasic eklenip onaylanınca anlık bildirim açılır.",
+    )
 }
 
 async fn relay_ac(fcm: &str, s: Saglayici) -> AppResult<RelayKayit> {
@@ -406,7 +486,108 @@ impl Parcalar {
         c.call(method, args).await.map_err(|e| e.to_app())
     }
 
+    /// Graph API isteği: (HTTP durumu, JSON gövde). İzin yoksa `Auth`.
+    async fn graph_istek(
+        &self,
+        account: &Account,
+        method: reqwest::Method,
+        yol: &str,
+        govde: Option<Value>,
+    ) -> AppResult<(u16, Value)> {
+        let jeton = self
+            .sync
+            .tokens()
+            .graph_token(&self.secrets, account)
+            .await?
+            .ok_or_else(graph_izni_yok)?;
+        let mut istek = graph_http()
+            .request(method, format!("{GRAPH_URL}{yol}"))
+            .bearer_auth(jeton);
+        if let Some(g) = govde {
+            istek = istek
+                .header("content-type", "application/json")
+                .body(g.to_string());
+        }
+        let y = istek.send().await.map_err(|e| {
+            AppError::new(
+                ErrorCode::Network,
+                format!("Microsoft Graph'a ulaşılamadı: {e}"),
+            )
+        })?;
+        let durum = y.status().as_u16();
+        let metin = y.text().await.unwrap_or_default();
+        Ok((durum, serde_json::from_str(&metin).unwrap_or(Value::Null)))
+    }
+
+    async fn graph_kur(&self, account: &Account, a: &mut Abone, simdi: i64) -> AppResult<()> {
+        let durum = a.istemci_durumu.clone().ok_or_else(|| {
+            AppError::new(
+                ErrorCode::Internal,
+                "Aktarıcı Graph anahtarı vermedi; abone yeniden açılacak.",
+            )
+        })?;
+        let govde = graph_govde(&a.url, &durum, simdi + GRAPH_SURE_MS);
+        let (d, v) = self
+            .graph_istek(
+                account,
+                reqwest::Method::POST,
+                "/subscriptions",
+                Some(govde),
+            )
+            .await?;
+        match graph_coz(d, &v) {
+            SetSonuc::Olustu { id, bitis } => {
+                a.uzak_id = Some(id);
+                a.bitis = Some(bitis.unwrap_or(simdi + GRAPH_SURE_MS));
+                // Graph adresi abonelik kurulurken doğrular.
+                a.dogrulandi = true;
+                tracing::info!("Microsoft Graph bildirim aboneliği kuruldu");
+                Ok(())
+            }
+            SetSonuc::Hata(t) => Err(AppError::new(
+                ErrorCode::Internal,
+                format!("Microsoft Graph bildirim aboneliğini kabul etmedi ({t})."),
+            )),
+            _ => Err(AppError::new(
+                ErrorCode::Internal,
+                "Microsoft Graph bildirim aboneliğini kabul etmedi.",
+            )),
+        }
+    }
+
+    async fn graph_uzat(&self, account: &Account, a: &mut Abone, simdi: i64) -> AppResult<()> {
+        let Some(id) = a.uzak_id.clone() else {
+            return self.graph_kur(account, a, simdi).await;
+        };
+        let govde = json!({ "expirationDateTime": utc_tarih(simdi + GRAPH_SURE_MS) });
+        let (d, v) = self
+            .graph_istek(
+                account,
+                reqwest::Method::PATCH,
+                &format!("/subscriptions/{id}"),
+                Some(govde),
+            )
+            .await?;
+        match graph_coz(d, &v) {
+            SetSonuc::Olustu { bitis, .. } | SetSonuc::Guncellendi { bitis } => {
+                a.bitis = Some(bitis.unwrap_or(simdi + GRAPH_SURE_MS));
+                Ok(())
+            }
+            SetSonuc::Yok => {
+                a.uzak_id = None;
+                self.graph_kur(account, a, simdi).await
+            }
+            SetSonuc::Hata(t) => Err(AppError::new(
+                ErrorCode::Internal,
+                format!("Microsoft Graph bildirim aboneliği uzatılamadı ({t})."),
+            )),
+        }
+    }
+
     async fn abonelik_kur(&self, account: &Account, a: &mut Abone, simdi: i64) -> AppResult<()> {
+        if a.saglayici == Saglayici::Graph.ad() {
+            return self.graph_kur(account, a, simdi).await;
+        }
         let mut turler = json!(["EmailDelivery"]);
         for deneme in 0..2 {
             let args = json!({
@@ -446,6 +627,9 @@ impl Parcalar {
 
     /// Aboneliği uzatır; sunucuda yoksa yeniden kurar.
     async fn uzat(&self, account: &Account, a: &mut Abone, simdi: i64) -> AppResult<()> {
+        if a.saglayici == Saglayici::Graph.ad() {
+            return self.graph_uzat(account, a, simdi).await;
+        }
         let Some(id) = a.uzak_id.clone() else {
             return self.abonelik_kur(account, a, simdi).await;
         };
@@ -469,6 +653,18 @@ impl Parcalar {
     }
 
     async fn abonelik_sil(&self, account: &Account, a: &Abone) {
+        if a.saglayici == Saglayici::Graph.ad() {
+            if let Some(id) = &a.uzak_id {
+                let yol = format!("/subscriptions/{id}");
+                if let Err(e) = self
+                    .graph_istek(account, reqwest::Method::DELETE, &yol, None)
+                    .await
+                {
+                    tracing::debug!(error = %e.message, "eski Graph aboneliği silinemedi");
+                }
+            }
+            return;
+        }
         if let Some(id) = &a.uzak_id {
             let args = json!({ "destroy": [id] });
             if let Err(e) = self.cagir(account, "PushSubscription/set", args).await {
@@ -556,8 +752,20 @@ impl Parcalar {
                     let (Some(acc), Some(s)) = (bul(id), bul(id).and_then(saglayici)) else {
                         continue;
                     };
+                    // Microsoft hesabı: aktarıcıda abone açmadan önce Graph izni var mı?
+                    if s == Saglayici::Graph {
+                        match self.sync.tokens().graph_token(&self.secrets, acc).await {
+                            Ok(Some(_)) => {}
+                            // İzin yok (`graph_token` günlüğe yazdı): posta IDLE ile gelir.
+                            Ok(None) => continue,
+                            Err(e) => {
+                                tracing::warn!(error = %e.message, "Microsoft Graph jetonu alınamadı");
+                                continue;
+                            }
+                        }
+                    }
                     // IMAP hesabı: aktarıcıda abone açmadan önce sunucunun JMAP'i var mı?
-                    if acc.kind == AccountKind::Imap {
+                    if s == Saglayici::Jmap && acc.kind == AccountKind::Imap {
                         match self.yan_istemci(acc).await {
                             Ok(_) => {}
                             Err(e) if jmap_yok(&e) => {
@@ -585,6 +793,7 @@ impl Parcalar {
                                 bitis: None,
                                 dogrulandi: false,
                                 canlilik: simdi,
+                                istemci_durumu: k.istemci_durumu,
                             };
                             // Aktarıcı abonesi önce kaydedilir: kurulum yarıda kalırsa
                             // bir sonraki düzenleme yalnız sunucu aboneliğini kurar.
@@ -792,6 +1001,7 @@ mod tests {
             bitis,
             dogrulandi: true,
             canlilik,
+            istemci_durumu: None,
         }
     }
 
@@ -944,5 +1154,57 @@ mod tests {
             imap_jmap_adresi(&imap("x@kotu.com", AuthKind::Password)),
             None
         );
+    }
+
+    /// Microsoft (Office 365, Outlook.com) hesabı Graph itmesine girer;
+    /// tanıtım hesabı girmez.
+    #[test]
+    fn microsoft_hesabi_graph_itmesine_girer() {
+        assert_eq!(
+            saglayici(&imap("outlook.office365.com", AuthKind::Microsoft)),
+            Some(Saglayici::Graph)
+        );
+        assert_eq!(saglayici(&imap("demo.invalid", AuthKind::Microsoft)), None);
+    }
+
+    #[test]
+    fn graph_abonelik_istegi() {
+        let g = graph_govde("https://relay/v1/graph/r", "durum", 1_800_000_000_000);
+        assert_eq!(g["changeType"], "created");
+        assert_eq!(g["resource"], "me/mailFolders('inbox')/messages");
+        assert_eq!(g["notificationUrl"], "https://relay/v1/graph/r");
+        assert_eq!(g["clientState"], "durum");
+        assert_eq!(g["expirationDateTime"], "2027-01-15T08:00:00Z");
+    }
+
+    #[test]
+    fn graph_yanitlari() {
+        let bitis = Some(1_800_000_000_000);
+        assert_eq!(
+            graph_coz(
+                201,
+                &json!({"id": "abc", "expirationDateTime": "2027-01-15T08:00:00Z"})
+            ),
+            SetSonuc::Olustu {
+                id: "abc".into(),
+                bitis
+            }
+        );
+        assert_eq!(
+            graph_coz(
+                200,
+                &json!({"expirationDateTime": "2027-01-15T08:00:00.0000000Z"})
+            ),
+            SetSonuc::Guncellendi { bitis }
+        );
+        assert_eq!(graph_coz(404, &json!({})), SetSonuc::Yok);
+        assert_eq!(
+            graph_coz(
+                400,
+                &json!({"error": {"code": "ValidationError", "message": "x"}})
+            ),
+            SetSonuc::Hata("ValidationError".into())
+        );
+        assert_eq!(graph_coz(503, &Value::Null), SetSonuc::Hata("503".into()));
     }
 }

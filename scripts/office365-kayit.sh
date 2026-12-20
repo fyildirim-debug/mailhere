@@ -19,6 +19,14 @@ access=$(az ad sp show --id "$exchange" --query oauth2PermissionScopes -o json |
       | {id, type: "Scope"}] |
     if length == 2 then [{resourceAppId: $id, resourceAccess: .}]
     else error("Exchange Online IMAP ve SMTP izinleri bulunamadı") end')
+# Telefonda anlık bildirim (Graph aboneliği) için yalnız ileti üst bilgisi.
+graph=00000003-0000-0000-c000-000000000000
+graph_access=$(az ad sp show --id "$graph" --query oauth2PermissionScopes -o json |
+  jq -ce --arg id "$graph" '
+    [.[] | select(.isEnabled and .value == "Mail.ReadBasic") | {id, type: "Scope"}] |
+    if length == 1 then {resourceAppId: $id, resourceAccess: .}
+    else error("Microsoft Graph Mail.ReadBasic izni bulunamadı") end')
+access=$(jq -c --argjson g "$graph_access" '. + [$g]' <<<"$access")
 read -r -p 'Bu dizinde Mailhere uygulaması oluşturulsun mu? [e/H] ' answer
 [[ "$answer" == e ]] || exit 0
 

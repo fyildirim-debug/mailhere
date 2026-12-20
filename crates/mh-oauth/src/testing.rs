@@ -199,6 +199,11 @@ pub struct FakeState {
     pub issue_refresh: bool,
     /// Yenilemede yeni yenileme jetonu verilsin mi (Microsoft gibi).
     pub rotate_refresh: bool,
+    /// Yenileme isteğinin `scope`u bunu içerirse izin verilmemiş sayılır
+    /// (Microsoft `invalid_grant` / `consent_required`).
+    pub ungranted_scope: Option<String>,
+    /// Yenileme isteklerinin `scope` değerleri, sırayla.
+    pub refresh_scopes: Vec<Option<String>>,
     pub expires_in: u64,
     /// Son yetkilendirme isteğinin parametreleri.
     pub last_authorize: Option<HashMap<String, String>>,
@@ -233,6 +238,8 @@ impl FakeProvider {
             id_token: true,
             issue_refresh: true,
             rotate_refresh: false,
+            ungranted_scope: None,
+            refresh_scopes: Vec::new(),
             expires_in: 3600,
             last_authorize: None,
             codes: HashMap::new(),
@@ -425,6 +432,13 @@ fn token(st: &mut FakeState, req: &HttpRequest) -> HttpResponse {
             let rt = f.get("refresh_token").cloned().unwrap_or_default();
             if !st.refresh_tokens.contains(&rt) {
                 return oauth_error("invalid_grant");
+            }
+            let scope = f.get("scope").cloned();
+            st.refresh_scopes.push(scope.clone());
+            if let (Some(scope), Some(no)) = (&scope, &st.ungranted_scope) {
+                if scope.contains(no.as_str()) {
+                    return oauth_error("invalid_grant");
+                }
             }
             st.counter += 1;
             let n = st.counter;
