@@ -342,7 +342,10 @@ pub async fn sync_mailbox(
     let id = info.mailbox.id.as_str();
     let mb = session.examine(&info.mailbox.path).await?;
     let mut highest = info.highest_uid;
-    let mut initial = info.uidvalidity.is_none() || highest == 0;
+    // İlk eşitleme bildirim üretmez (kutudaki eski postalar). Tamamlanmış
+    // bir eşitleme UIDNEXT'i yazar; boş kutunun filigranı 0 kalsa da oraya
+    // düşen ilk posta böylece bildirilir.
+    let mut initial = info.uidvalidity.is_none() || (highest == 0 && info.uidnext.is_none());
     if info.uidvalidity.is_some() && info.uidvalidity != mb.uid_validity {
         tracing::info!(mailbox = %info.mailbox.path, "UIDVALIDITY değişti, kutu yeniden indiriliyor");
         store.clear_mailbox_uids(id)?;
@@ -351,9 +354,10 @@ pub async fn sync_mailbox(
         out.changed = true;
     }
     // UIDVALIDITY hemen yazılır (filigran değişmeden): yarıda kalan ilk
-    // eşitlemeden sonra da kutunun değiştiği fark edilsin.
+    // eşitlemeden sonra da kutunun değiştiği fark edilsin. UIDNEXT silinir:
+    // yarıda kalırsa sonraki eşitleme de ilk eşitleme sayılsın.
     if info.uidvalidity != mb.uid_validity {
-        store.set_mailbox_sync_state(id, mb.uid_validity, info.uidnext, highest)?;
+        store.set_mailbox_sync_state(id, mb.uid_validity, None, highest)?;
     }
 
     // 1) Yeni UID'ler

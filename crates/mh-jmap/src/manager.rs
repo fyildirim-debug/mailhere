@@ -1199,6 +1199,9 @@ async fn push_loop(ctx: Arc<Ctx>, tx: UnboundedSender<Command>) {
                     let _ = tx.send(Command::Sync);
                 },
                 || {
+                    // Ekran kapalı telefonda işlemci eşitleme ve bildirim
+                    // bitmeden uykuya dönmesin (`EventSink::keep_awake`).
+                    ctx.shared.sink.keep_awake();
                     let _ = tx.send(Command::Sync);
                 },
             )

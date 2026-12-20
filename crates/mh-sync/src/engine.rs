@@ -1972,6 +1972,9 @@ async fn idle_session(ctx: &AccountCtx, tx: &UnboundedSender<Command>) -> SyncRe
         session = timeout(ACTION_TIMEOUT, idle.done()).await??;
         while session.unsolicited_responses.try_recv().is_ok() {}
         if let IdleResponse::NewData(_) = res {
+            // Ekran kapalı telefonda işlemci eşitleme ve bildirim bitmeden
+            // uykuya dönmesin (`EventSink::keep_awake`).
+            ctx.sink.keep_awake();
             if tx.send(Command::SyncInbox).is_err() {
                 return Ok(());
             }

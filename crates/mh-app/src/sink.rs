@@ -109,6 +109,12 @@ impl EventSink for TauriSink {
     fn outbox(&self, event: OutboxEvent) {
         emit(&self.app, events::OUTBOX, event);
     }
+
+    fn keep_awake(&self) {
+        if let Some(state) = self.app.try_state::<AppState>() {
+            state.platform.keep_awake(&self.app);
+        }
+    }
 }
 
 /// Bildirim kararında kullanılacak ayarlar. Ayarlar okunamazsa (depo hatası)

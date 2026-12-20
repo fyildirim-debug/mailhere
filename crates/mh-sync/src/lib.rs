@@ -39,4 +39,9 @@ pub trait EventSink: Send + Sync + 'static {
     fn new_mail(&self, account: &Account, messages: Vec<MessageSummary>);
     /// Giden kutusundaki bir postanın sonucu.
     fn outbox(&self, _event: OutboxEvent) {}
+    /// Sunucu yeni veri haber verdi (IDLE, anlık akış); ardından eşitleme ve
+    /// bildirim gelecek. Telefonda ekran kapalıyken işlemci bu iş bitmeden
+    /// uykuya dönmesin diye kabuk cihazı kısa süre uyanık tutar. Varsayılanı
+    /// hiçbir şey yapmaz.
+    fn keep_awake(&self) {}
 }

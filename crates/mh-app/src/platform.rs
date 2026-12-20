@@ -34,6 +34,12 @@ pub trait Platform: Send + Sync + 'static {
     /// Okunmamış sayısı değişmiş olabilir (tepsi ipucu, rozet).
     fn counts_changed(&self, app: &AppHandle);
 
+    /// Sunucu yeni veri haber verdi (IDLE, anlık akış): cihaz eşitleme ve
+    /// bildirim bitene dek kısa süre uyanık tutulur. Android'de ekran
+    /// kapalıyken işlemci aksi hâlde işi bitirmeden uykuya döner; masaüstünde
+    /// gerekmez (varsayılan hiçbir şey yapmaz).
+    fn keep_awake(&self, _app: &AppHandle) {}
+
     /// Bildirimler sessize alındı: açık kart varsa kapanır.
     fn muted(&self, app: &AppHandle);
 

@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -61,6 +62,8 @@ pub struct State {
     pub read_only: bool,
     /// Aramalar reddedilsin (`UID SEARCH` → NO; geçici sunucu hatası).
     pub search_fails: bool,
+    /// IDLE yeteneği (RFC 2177): seçili kutuya posta gelince `* n EXISTS`.
+    pub idle: bool,
 }
 
 impl State {
@@ -251,6 +254,40 @@ async fn serve(sock: tokio::net::TcpStream, state: Shared) -> std::io::Result<()
     while let Some(line) = lines.next_line().await? {
         let (tag, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
         let upper = rest.to_ascii_uppercase();
+        if upper.trim() == "IDLE" && selected.is_some() && state.lock().unwrap().idle {
+            // Seçili kutudaki posta sayısı değişince haber verilir; DONE bekler.
+            let count = |st: &State| {
+                selected
+                    .as_ref()
+                    .and_then(|s| st.boxes.get(s))
+                    .map_or(0, |b| b.msgs.len())
+            };
+            let mut seen = {
+                let mut st = state.lock().unwrap();
+                st.log.push("IDLE".into());
+                count(&st)
+            };
+            w.write_all(b"+ bekliyorum\r\n").await?;
+            loop {
+                tokio::select! {
+                    l = lines.next_line() => match l? {
+                        Some(l) if l.trim().eq_ignore_ascii_case("DONE") => break,
+                        Some(_) => {}
+                        None => return Ok(()),
+                    },
+                    _ = tokio::time::sleep(Duration::from_millis(20)) => {
+                        let n = count(&state.lock().unwrap());
+                        if n != seen {
+                            seen = n;
+                            w.write_all(format!("* {n} EXISTS\r\n").as_bytes()).await?;
+                        }
+                    }
+                }
+            }
+            w.write_all(format!("{tag} OK IDLE bitti\r\n").as_bytes())
+                .await?;
+            continue;
+        }
         let mut out: Vec<u8> = Vec::new();
         let mut done = format!("{tag} OK tamam\r\n");
         let mut bye = false;
@@ -267,6 +304,9 @@ async fn serve(sock: tokio::net::TcpStream, state: Shared) -> std::io::Result<()
                 }
                 if st.has_move {
                     caps += " MOVE";
+                }
+                if st.idle {
+                    caps += " IDLE";
                 }
                 out.extend(format!("{caps}\r\n").as_bytes());
             } else if upper.starts_with("LOGIN") || upper.starts_with("NOOP") {

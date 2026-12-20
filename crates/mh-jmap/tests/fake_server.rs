@@ -24,6 +24,7 @@ struct Rec {
     statuses: Mutex<Vec<SyncStatus>>,
     changed: Mutex<Vec<String>>,
     new_mail: Mutex<Vec<MessageSummary>>,
+    awake: std::sync::atomic::AtomicUsize,
 }
 
 impl EventSink for Rec {
@@ -35,6 +36,9 @@ impl EventSink for Rec {
     }
     fn new_mail(&self, _account: &Account, messages: Vec<MessageSummary>) {
         self.new_mail.lock().unwrap().extend(messages);
+    }
+    fn keep_awake(&self) {
+        self.awake.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -751,6 +755,7 @@ async fn yonetici_islemler_akis_gonderim_taslak() {
     })
     .await;
     assert!(rec.new_mail.lock().unwrap().is_empty());
+    let awake = rec.awake.load(std::sync::atomic::Ordering::SeqCst);
 
     // Durum akışı: yeni posta hemen gelir ve bildirim kararına gider.
     let b = server.with(|s| {
@@ -774,6 +779,8 @@ async fn yonetici_islemler_akis_gonderim_taslak() {
             .any(|m| m.subject == "Anlık" && m.unread)
     })
     .await;
+    // Akıştaki değişiklik cihazı eşitleme bitene dek uyanık tutar.
+    assert!(rec.awake.load(std::sync::atomic::Ordering::SeqCst) > awake);
 
     // Bayraklar: yerelde hemen, sunucuda Email/set ile.
     let id_a = store.jmap_message(ACC, &a).unwrap().unwrap();

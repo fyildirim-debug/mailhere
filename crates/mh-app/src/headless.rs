@@ -33,6 +33,11 @@ const BODY_WAIT: Duration = Duration::from_secs(8);
 /// Çalışma ortamı kapatılırken bekleyen engelleyici işlere verilen süre.
 const SHUTDOWN: Duration = Duration::from_secs(5);
 
+/// Penceresiz çekirdeğin çalışma ortamındaki iş parçacıklarının adı. Kabuk
+/// panik politikası bu adı tanır (Android `panik.rs`: bu iş parçacıklarındaki
+/// panik yalnız işi düşürür).
+pub const RUNTIME_THREAD: &str = "mailhere-arka";
+
 /// Kabuğun penceresiz çekirdeğe verdiği iki iş: bildirimi göstermek ve
 /// okunmamış sayısının değişmiş olabileceğini öğrenmek (bildirimleri
 /// uzlaştırmak için).
@@ -47,6 +52,10 @@ pub trait HeadlessShell: Send + Sync + 'static {
     fn copy_text(&self, _text: &str) -> bool {
         false
     }
+    /// Sunucu yeni veri haber verdi: cihazı eşitleme ve bildirim bitene dek
+    /// kısa süre uyanık tut (pencereli `Platform::keep_awake` ile aynı).
+    /// Varsayılanı hiçbir şey yapmaz.
+    fn keep_awake(&self) {}
 }
 
 /// Hiçbir pencereye dokunmayan `Platform`: penceresiz çekirdekte
@@ -174,6 +183,10 @@ impl EventSink for HeadlessSink {
         self.handle
             .spawn(async move { pipeline(&state, &account, messages, shell.as_ref()).await });
     }
+
+    fn keep_awake(&self) {
+        self.shell.keep_awake();
+    }
 }
 
 /// Pencereli `TauriSink::new_mail` ile aynı sıra: engellenen/şüpheli süzgeci
@@ -249,7 +262,7 @@ impl Headless {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .worker_threads(2)
-            .thread_name("mailhere-arka")
+            .thread_name(RUNTIME_THREAD)
             .build()
             .map_err(internal)?;
         let handle = runtime.handle().clone();
@@ -504,6 +517,7 @@ mod tests {
         cards: Mutex<Vec<(i64, Option<String>)>>,
         copied: Mutex<Vec<String>>,
         counts: std::sync::atomic::AtomicUsize,
+        awake: std::sync::atomic::AtomicUsize,
         /// Pano yazılamıyor (izin yok, pano meşgul).
         copy_fails: bool,
     }
@@ -520,6 +534,27 @@ mod tests {
             self.copied.lock().unwrap().push(text.to_owned());
             !self.copy_fails
         }
+        fn keep_awake(&self) {
+            self.awake.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// IDLE ya da anlık akış "yeni veri" deyince istek kabuğa gider (Android
+    /// işlemciyi eşitleme bitene dek uyanık tutar).
+    #[test]
+    fn uyanik_tutma_istegi_kabuga_gider() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let shell = Arc::new(KayitKabuk::default());
+        let sink = HeadlessSink {
+            shell: shell.clone(),
+            handle: rt.handle().clone(),
+            state: OnceLock::new(),
+            status: Mutex::new(Status::default()),
+        };
+        sink.keep_awake();
+        assert_eq!(shell.awake.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 
     impl KayitKabuk {
