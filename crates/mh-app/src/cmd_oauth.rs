@@ -229,6 +229,8 @@ async fn add(
             .save_grant(&state.secrets, &account.id, &signed.tokens)
             .await?;
         state.sync.start(account.clone());
+        // Yeniden giriş (ör. izin sonradan verildi): itme beklemeden kurulur.
+        crate::push::tetikle(state);
         crate::sink::changed(app, Vec::new());
         return Ok(account.clone());
     }
@@ -281,6 +283,8 @@ async fn add(
         return Err(e);
     }
     state.sync.start(account.clone());
+    // Yeni Microsoft hesabı: sunucu itmesi 6 saatlik düzenlemeyi beklemeden kurulur.
+    crate::push::tetikle(state);
     crate::lock::accounts_changed(app);
     crate::sink::changed(app, Vec::new());
     Ok(account)

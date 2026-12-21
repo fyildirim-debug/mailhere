@@ -28,7 +28,8 @@
 //! ayırdığı anahtardır). Graph jetonu posta jetonundan ayrıdır
 //! (`mh_sync::GRAPH_SCOPES`, `Mail.ReadBasic`); uygulama kaydında izin ya da
 //! yönetici onayı yoksa itme kurulmaz, posta IMAP IDLE ile gelmeye devam
-//! eder ve her düzenlemede yeniden denenir. Abonelik 7 günden kısadır, 2
+//! eder; düzenleme izin beklenirken 30 dakikada bir yinelenir, Microsoft
+//! ile girişte hemen tetiklenir. Abonelik 7 günden kısadır, 2
 //! günden az kalınca uzatılır.
 //!
 //! Gmail (`users.watch`) için aktarıcı ucu hazırdır; uygulama tarafı
@@ -78,6 +79,19 @@ const UZAT_ESIGI_MS: i64 = 2 * GUN_MS;
 const CANLILIK_MS: i64 = 6 * GUN_MS;
 /// Düzenleme aralığı (çekirdek açıkken).
 const ARALIK: Duration = Duration::from_secs(6 * 3600);
+/// Microsoft Graph izni beklenirken (ya da Graph jetonu geçici olarak
+/// alınamadıysa) düzenleme aralığı: izin sonradan verilince itme bu süre
+/// içinde kendiliğinden kurulur.
+const IZIN_ARALIK: Duration = Duration::from_secs(30 * 60);
+
+/// Bir sonraki düzenlemeye kadar beklenecek süre.
+pub fn sonraki_aralik(izin_bekleniyor: bool) -> Duration {
+    if izin_bekleniyor {
+        IZIN_ARALIK
+    } else {
+        ARALIK
+    }
+}
 /// JMAP'i olmayan IMAP sunucusu bu süre yeniden denenmez.
 const JMAPSIZ_MS: i64 = 7 * GUN_MS;
 const HTTP_SURE: Duration = Duration::from_secs(15);
@@ -675,10 +689,17 @@ impl Parcalar {
 
     /// Aboneleri düzenler (bkz. modül belgesi). Jeton yoksa hiçbir şey yapmaz.
     pub async fn refresh(&self) -> AppResult<()> {
+        self.duzenle().await.map(|_| ())
+    }
+
+    /// [`Self::refresh`]; Microsoft Graph izni beklenen (ya da Graph jetonu
+    /// alınamayan) hesap kaldıysa `true` (düzenleme daha sık denenir).
+    async fn duzenle(&self) -> AppResult<bool> {
         let _kilit = KILIT.lock().await;
         let Some(jeton) = self.jeton() else {
-            return Ok(());
+            return Ok(false);
         };
+        let mut izin_bekleniyor = false;
         let mut d = self.durum_oku();
         let simdi = now_ms();
 
@@ -757,9 +778,13 @@ impl Parcalar {
                         match self.sync.tokens().graph_token(&self.secrets, acc).await {
                             Ok(Some(_)) => {}
                             // İzin yok (`graph_token` günlüğe yazdı): posta IDLE ile gelir.
-                            Ok(None) => continue,
+                            Ok(None) => {
+                                izin_bekleniyor = true;
+                                continue;
+                            }
                             Err(e) => {
                                 tracing::warn!(error = %e.message, "Microsoft Graph jetonu alınamadı");
+                                izin_bekleniyor = true;
                                 continue;
                             }
                         }
@@ -847,7 +872,7 @@ impl Parcalar {
             }
             self.durum_yaz(&d);
         }
-        Ok(())
+        Ok(izin_bekleniyor)
     }
 
     /// Sunucunun doğrulama kodunu aboneliğe verir (kilit çağırandadır).
@@ -969,10 +994,14 @@ pub fn start(state: &AppState, rt: &tokio::runtime::Handle) -> tokio::task::Join
     let p = Parcalar::of(state);
     rt.spawn(async move {
         loop {
-            if let Err(e) = p.refresh().await {
-                tracing::warn!(error = %e.message, "itme aboneleri düzenlenemedi");
-            }
-            tokio::time::sleep(ARALIK).await;
+            let bekliyor = match p.duzenle().await {
+                Ok(b) => b,
+                Err(e) => {
+                    tracing::warn!(error = %e.message, "itme aboneleri düzenlenemedi");
+                    false
+                }
+            };
+            tokio::time::sleep(sonraki_aralik(bekliyor)).await;
         }
     })
 }
@@ -1165,6 +1194,14 @@ mod tests {
             Some(Saglayici::Graph)
         );
         assert_eq!(saglayici(&imap("demo.invalid", AuthKind::Microsoft)), None);
+    }
+
+    /// Microsoft izni beklenirken düzenleme sık denenir: izin sonradan
+    /// verilince itme 6 saat beklemeden kurulur.
+    #[test]
+    fn izin_beklenirken_sik_denenir() {
+        assert_eq!(sonraki_aralik(true), Duration::from_secs(30 * 60));
+        assert_eq!(sonraki_aralik(false), Duration::from_secs(6 * 3600));
     }
 
     #[test]
